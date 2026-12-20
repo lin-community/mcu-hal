@@ -164,11 +164,12 @@ def Rp2040Pin {
 		}
 	}
 
+	/// Creates a pin backed by custom SIO and IO_BANK0 bases, defaulting PADS_BANK0 to its standard hardware base.
 	pub fun FromBases(sioBase: USize, ioBank0Base: USize, pin: U8) -> Rp2040Pin {
 		Rp2040Pin{
 			sioBase: sioBase
 			ioBank0Base: ioBank0Base
-			padsBank0Base: 0
+			padsBank0Base: RP2040_PADS_BANK0_BASE
 			pin: pin
 		}
 	}
@@ -242,7 +243,7 @@ def Rp2040Pin {
 		.Ok(.())
 	}
 
-	/// Programs `PADS_BANK0.GPIOx` pull-up (`PUE`) and pull-down (`PDE`) bits when `padsBank0Base != 0`.
+	/// Programs `PADS_BANK0.GPIOx` pull-up (`PUE`) and pull-down (`PDE`) bits; requires a non-zero `padsBank0Base`.
 
 	pub fun SetPull(self, pullUp: Bool, pullDown: Bool) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
@@ -258,50 +259,47 @@ def Rp2040Pin {
 		.Ok(.())
 	}
 
-	/// Configures IO_BANK0 function selection, PADS_BANK0 pull/input/output enable (when `padsBank0Base != 0`), and SIO output enable.
+	/// Configures IO_BANK0 function selection, PADS_BANK0 pull/input/output enable, and SIO output enable.
+	/// Returns `HalError.InvalidConfig` if a SIO pad mode is requested on a pin without a `PADS_BANK0` base.
 
 	pub fun Configure(self, mode: PinMode) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
 		let mask = Bit(self.pin as U32)
 		match mode {
 			.Input => {
+				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				if self.padsBank0Base != 0 {
-					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE)
-				}
+				self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE)
 				self.GpioOeClr().Write(mask)
 			}
 			.InputPullUp => {
+				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				if self.padsBank0Base != 0 {
-					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PUE)
-				}
+				self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PUE)
 				self.GpioOeClr().Write(mask)
 			}
 			.InputPullDown => {
+				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				if self.padsBank0Base != 0 {
-					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PDE)
-				}
+				self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PDE)
 				self.GpioOeClr().Write(mask)
 			}
 			.OutputPushPull | .OutputOpenDrain => {
+				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				if self.padsBank0Base != 0 {
-					self.PadCtrlReg().ClearBits(RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)
-				}
+				self.PadCtrlReg().ClearBits(RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)
 				self.GpioOeSet().Write(mask)
 			}
 			.Alternate(funcSel) => {
