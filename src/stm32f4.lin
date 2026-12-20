@@ -68,6 +68,8 @@ pub const STM32F4_USART_CR1_PCE: U32 = 1u32 << 10u32
 pub const STM32F4_USART_CR1_M: U32 = 1u32 << 12u32
 pub const STM32F4_USART_CR1_UE: U32 = 1u32 << 13u32
 pub const STM32F4_USART_CR1_OVER8: U32 = 1u32 << 15u32
+pub const STM32F4_USART_CR2_STOP_MASK: U32 = 0x3u32 << 12u32
+pub const STM32F4_USART_CR2_STOP_1: U32 = 0u32 << 12u32
 pub const STM32F4_USART_BRR_MIN: U64 = 16u64
 pub const STM32F4_USART_BRR_MAX: U64 = 0xFFFFu64
 pub const STM32F4_TIM_CR1: USize = 0x00
@@ -420,6 +422,10 @@ def Stm32f4Usart {
 		Reg32.New(self.base, STM32F4_USART_CR1)
 	}
 
+	pub fun Cr2(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_USART_CR2)
+	}
+
 	/// Computes the 16-bit `USART_BRR` value for OVER8=0 (`round(pclkHz / baudRate)`, RM0368 Section 19.3.4).
 
 	pub fun ComputeBrr(pclkHz: U32, baudRate: U32) -> Result[U32, HalError] {
@@ -431,7 +437,7 @@ def Stm32f4Usart {
 		.Ok(brr as U32)
 	}
 
-	/// Configures 8N1 baud rate in `BRR` and enables `UE | TE | RE` in `CR1` while preserving unrelated control bits.
+	/// Configures 8N1 baud rate (`BRR`), clears `CR2.STOP[13:12]` for 1 stop bit, and enables `UE | TE | RE` in `CR1` while preserving unrelated control bits.
 
 	pub fun Init(self, pclkHz: U32, baudRate: U32) -> Result[Unit, HalError] {
 		let brr = match Stm32f4Usart.ComputeBrr(pclkHz, baudRate) {
@@ -440,6 +446,8 @@ def Stm32f4Usart {
 		}
 		self.Cr1().ClearBits(STM32F4_USART_CR1_UE)
 		self.Brr().Write(brr)
+		// RM0368/RM0090 Section 19.6.4: CR2.STOP[13:12] = 00 selects 1 stop bit.
+		self.Cr2().ModifyBits(STM32F4_USART_CR2_STOP_MASK, STM32F4_USART_CR2_STOP_1)
 		let clearMask = STM32F4_USART_CR1_OVER8 | STM32F4_USART_CR1_M | STM32F4_USART_CR1_PCE
 		let setMask = STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE
 		self.Cr1().ModifyBits(clearMask, setMask)

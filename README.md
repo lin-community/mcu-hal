@@ -14,12 +14,12 @@ Zero external dependencies, zero FFI (`[pure]`), zero `std` imports in library c
 - **STM32F4 Driver (`src/stm32f4.lin`, ARM Cortex-M4, RM0368 / RM0090)**:
   - `Stm32f4Rcc` (`0x40023800`: `AHB1ENR` / `APB1ENR` / `APB2ENR`).
   - `Stm32f4Pin` (`GPIOA`–`GPIOH`, `0x40020000 + 0x400 * port`: `MODER` / `OTYPER` / `OSPEEDR` / `PUPDR` / `IDR` / `ODR` / `BSRR` / `AFRL` / `AFRH`).
-  - `Stm32f4Usart` (`USART1` / `USART2` / `USART6` with `BRR` baud calculation, `SR` / `DR` / `CR1`).
+  - `Stm32f4Usart` (`USART1` / `USART2` / `USART6` with `BRR` baud calculation, `SR` / `DR` / `CR1` / `CR2`; `Init` enforces 8N1 by clearing `CR2.STOP[13:12]` per RM0368/RM0090 Section 19.6.4).
   - `Stm32f4PwmChannel` (`TIM2`–`TIM5` with automatic `PSC`/`ARR` timing calculation and `CCR1`–`CCR4`).
   - `Stm32f4SysTick` (`0xE000E010`: `CSR` / `RVR` / `CVR`).
 - **ESP32-C3 Driver (`src/esp32c3.lin`, RISC-V 32IMC)**:
   - `Esp32c3Pin` (`GPIO` `0x60004000`: `OUT` / `OUT_W1TS` / `OUT_W1TC` / `ENABLE` / `ENABLE_W1TS` / `ENABLE_W1TC` / `IN`, plus `IO_MUX` `0x60009000`).
-  - `Esp32c3Uart` (`UART0` `0x60000000` / `UART1` `0x60010000`: `FIFO` / `STATUS` / `CLKDIV` fractional divider / `CONF0`).
+  - `Esp32c3Uart` (`UART0` `0x60000000` / `UART1` `0x60010000`: `FIFO` / `STATUS` / `CLKDIV` fractional divider / `CONF0` / `ID`; `UART_ID` is at offset `0x80` and `UART_DATE` at `0x7C` per ESP32-C3 TRM Section 25.6 / ESP-IDF `soc/esp32c3/include/soc/uart_reg.h`).
   - `Esp32c3Timg` (`TIMG0` `0x6001F000` / `TIMG1` `0x60020000`: 54-bit Timer0 & MWDT watchdog disable/feed).
 - **RP2040 Driver (`src/rp2040.lin`, ARM Cortex-M0+ / Raspberry Pi Pico)**:
   - `Rp2040Resets` (`0x4000C000`: `RESET` / `RESET_DONE`).
@@ -90,6 +90,10 @@ Build firmware images with:
 lin build --bare --target thumbv7em-none
 lin build --bare --target riscv32-none
 ```
+
+### ESP32-C3 `UART_CONF0` 8N1 Field Basis
+
+`UART_CONF0` at offset `0x20` follows the ESP32-C3 TRM Section 25.6 / ESP-IDF `soc/esp32c3/include/soc/uart_reg.h` layout: `PARITY` = bit 0, `PARITY_EN` = bit 1, `BIT_NUM[3:2]` (3 = 8 data bits), `STOP_BIT_NUM[5:4]` (1 = 1 stop bit), `TXD_BRK` = bit 8, and `IRDA_*` controls = bits `[16:9]`. Therefore 8N1 is `BIT_NUM = 3` (`0x0C`) OR `STOP_BIT_NUM = 1` (`0x10`) = `0x1C`, and `Init` updates only the frame mask `0x3F` so unrelated control bits such as `MEM_CLK_EN` (bit 28) or `LOOPBACK` (bit 14) are preserved. The register layout was cross-checked against ESP-IDF v4.4-v5.3 `uart_reg.h` and the v5.3 ESP32-C3 `uart_ll.h` / `uart_types.h` stop-bit encoding (`1` = 1 stop bit); hardware verification is still recommended before production use.
 
 ## Host Testing (Mock MMIO)
 

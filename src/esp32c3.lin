@@ -37,7 +37,8 @@ pub const ESP32C3_UART_CLKDIV: USize = 0x0014
 pub const ESP32C3_UART_STATUS: USize = 0x001C
 pub const ESP32C3_UART_CONF0: USize = 0x0020
 pub const ESP32C3_UART_CONF1: USize = 0x0024
-pub const ESP32C3_UART_ID: USize = 0x007C
+pub const ESP32C3_UART_DATE: USize = 0x007C
+pub const ESP32C3_UART_ID: USize = 0x0080
 pub const ESP32C3_UART_FIFO_DEPTH: U32 = 128u32
 pub const ESP32C3_UART_CLKDIV_FRAG_SHIFT: U32 = 20u32
 pub const ESP32C3_UART_CLKDIV_INT_MASK: U32 = 0x0FFFu32
@@ -45,8 +46,20 @@ pub const ESP32C3_UART_CLKDIV_INT_MAX: U64 = 0x0FFFu64
 pub const ESP32C3_UART_STATUS_RXFIFO_SHIFT: U32 = 0u32
 pub const ESP32C3_UART_STATUS_TXFIFO_SHIFT: U32 = 16u32
 pub const ESP32C3_UART_STATUS_FIFO_WIDTH: U32 = 10u32
+// UART_CONF0 bit layout (ESP32-C3 TRM Section 25.6 / ESP-IDF esp32c3 uart_reg.h):
+// [0] PARITY, [1] PARITY_EN, [3:2] BIT_NUM (3 = 8 data bits), [5:4] STOP_BIT_NUM (1 = 1 stop bit).
+// TXD_BRK is bit 8 and IRDA controls are bits [16:9], so they are outside the frame fields.
+pub const ESP32C3_UART_CONF0_PARITY: U32 = 1u32 << 0u32
+pub const ESP32C3_UART_CONF0_PARITY_EN: U32 = 1u32 << 1u32
+pub const ESP32C3_UART_CONF0_BIT_NUM_SHIFT: U32 = 2u32
+pub const ESP32C3_UART_CONF0_BIT_NUM_8: U32 = 3u32 << 2u32
+pub const ESP32C3_UART_CONF0_STOP_BIT_SHIFT: U32 = 4u32
+pub const ESP32C3_UART_CONF0_STOP_BIT_1: U32 = 1u32 << 4u32
 pub const ESP32C3_UART_CONF0_FRAME_MASK: U32 = 0x3Fu32
-pub const ESP32C3_UART_CONF0_8N1: U32 = 3u32 << 2u32 | 1u32 << 4u32
+pub const ESP32C3_UART_CONF0_8N1: U32 = ESP32C3_UART_CONF0_BIT_NUM_8 | ESP32C3_UART_CONF0_STOP_BIT_1
+pub const ESP32C3_UART_CONF0_TXD_BRK: U32 = 1u32 << 8u32
+pub const ESP32C3_UART_CONF0_IRDA_DPLX: U32 = 1u32 << 9u32
+pub const ESP32C3_UART_CONF0_IRDA_TX_EN: U32 = 1u32 << 10u32
 pub const ESP32C3_UART_CONF0_MEM_CLK_EN: U32 = 1u32 << 28u32
 pub const ESP32C3_UART_ID_REG_UPDATE: U32 = 1u32 << 31u32
 pub const ESP32C3_TIMG_T0CONFIG: USize = 0x0000
@@ -307,7 +320,7 @@ def Esp32c3Uart {
 		self.Status().ReadField(ESP32C3_UART_STATUS_TXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
 	}
 
-	/// Configures 8N1 framing and baud divider while preserving unrelated `CONF0` control bits, then latches via `UART_ID.REG_UPDATE`.
+	/// Configures 8N1 framing (`UART_CONF0` frame fields) and baud divider while preserving unrelated `CONF0` control bits, then latches via `UART_ID.REG_UPDATE` (offset `0x80`, bit 31).
 
 	pub fun Init(self, sclkHz: U32, baudRate: U32) -> Result[Unit, HalError] {
 		let clkDiv = match Esp32c3Uart.ComputeClkDiv(sclkHz, baudRate) {
