@@ -276,7 +276,6 @@ fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
 	t.Equal(brr16 as I64, 0x008B)
 
 	let brr84 = match Stm32f4Usart.ComputeBrr(84000000u32, 115200u32) {
-
 		.Ok(v) => v
 		.Err(_) => 0u32
 	}
@@ -284,7 +283,6 @@ fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
 	t.Equal(brr84 as I64, 0x02D9)
 
 	let brr100 = match Stm32f4Usart.ComputeBrr(100000000u32, 115200u32) {
-
 		.Ok(v) => v
 		.Err(_) => 0u32
 	}
@@ -326,10 +324,10 @@ fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
 		})
 		usartRegs[0] = STM32F4_USART_SR_RXNE
 		usartRegs[1] = 0x5Au32
-		t.Equal(match u.ReadByte() {
+		t.Equal((match u.ReadByte() {
 			.Ok(b) => b
 			.Err(_) => 0u8
-		} as I64, 0x5A)
+		}) as I64, 0x5A)
 
 		usartRegs[0] = STM32F4_USART_SR_ORE
 		t.Assert(match u.ReadByte() {
@@ -432,7 +430,6 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 	t.Equal(clkDiv40 as I64, 0x0040015B)
 
 	let clkDiv80 = match Esp32c3Uart.ComputeClkDiv(80000000u32, 115200u32) {
-
 		.Ok(v) => v
 		.Err(_) => 0u32
 	}
@@ -462,10 +459,10 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 		// Simulate RX FIFO with 1 byte
 		uartRegs[0x1C / 4] = 1u32
 		uartRegs[0] = 0x33u32
-		t.Equal(match u.ReadByte() {
+		t.Equal((match u.ReadByte() {
 			.Ok(b) => b
 			.Err(_) => 0u8
-		} as I64, 0x33)
+		}) as I64, 0x33)
 	}
 
 	// TIMG0 54-bit Timer0 & Watchdog
@@ -518,14 +515,16 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 		t.Assert(IsOkUnit(resets.UnresetBlockWait(mask, 2u32)))
 	}
 
-	// SIO + IO_BANK0 GPIO
+	// SIO + IO_BANK0 + PADS_BANK0 GPIO
 	let sioRegs = AllocZeroRegs(16)
 	let bankRegs = AllocZeroRegs(64)
-	fixed (sioRegs, bankRegs) {
+	let padsRegs = AllocZeroRegs(32)
+	fixed (sioRegs, bankRegs, padsRegs) {
 		let sioBase = unsafe sioRegs.AsPtr() as USize
 		let bankBase = unsafe bankRegs.AsPtr() as USize
+		let padsBase = unsafe padsRegs.AsPtr() as USize
 
-		var led = Rp2040Pin.FromBases(sioBase, bankBase, 25u8)
+		var led = Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 25u8)
 		t.Assert(IsOkUnit(led.Configure(.OutputPushPull)))
 		// GPIO25_CTRL at offset 25*8 + 4 = 204 (word index 51)
 		t.Equal((bankRegs[51] & 0x1Fu32) as I64, RP2040_FUNC_SIO as I64)
@@ -538,11 +537,11 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 		t.Assert(IsOkUnit(led.Toggle()))
 		t.Equal(sioRegs[0x1C / 4] as I64, (1u32 << 25u32) as I64)
 
-		var txPin = Rp2040Pin.FromBases(sioBase, bankBase, 0u8)
+		var txPin = Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 0u8)
 		t.Assert(IsOkUnit(txPin.Configure(.Alternate(RP2040_FUNC_UART))))
 		t.Equal((bankRegs[1] & 0x1Fu32) as I64, RP2040_FUNC_UART as I64)
 
-		var inPin = Rp2040Pin.FromBases(sioBase, bankBase, 14u8)
+		var inPin = Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 14u8)
 		t.Assert(IsOkUnit(inPin.Configure(.Input)))
 		t.Equal(sioRegs[0x28 / 4] as I64, (1u32 << 14u32) as I64)
 		sioRegs[0x04 / 4] = 1u32 << 14u32
@@ -551,7 +550,7 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 			.Err(_) => false
 		})
 
-		var badPin = Rp2040Pin.FromBases(sioBase, bankBase, 30u8)
+		var badPin = Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 30u8)
 		t.Assert(IsErrKind(badPin.Configure(.Input), HalError.InvalidPin))
 	}
 
@@ -564,7 +563,6 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 	t.Equal(div125.fbrd as I64, 52)
 
 	let div48 = match Rp2040Uart.ComputeBaudDiv(48000000u32, 115200u32) {
-
 		.Ok(v) => v
 		.Err(_) => Rp2040BaudDiv{ ibrd: 0u32; fbrd: 0u32 }
 	}
@@ -596,10 +594,10 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 
 		uartRegs[0x18 / 4] = 0u32
 		uartRegs[0] = 0x7Eu32
-		t.Equal(match u.ReadByte() {
+		t.Equal((match u.ReadByte() {
 			.Ok(b) => b
 			.Err(_) => 0u8
-		} as I64, 0x7E)
+		}) as I64, 0x7E)
 
 		uartRegs[0] = 0x7Eu32 | RP2040_UART_DR_OE
 		t.Assert(match u.ReadByte() {
@@ -769,9 +767,29 @@ fun TestP0Regressions(t: ^testing.Test) {
 		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE != 0u32)
 		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE == 0u32)
 
-		// Pin without padsBank0Base rejects SetPull cleanly
-		let noPadsPin = Rp2040Pin.FromBases(sioBase, bankBase, 14u8)
+		// FromBases defaults PADS_BANK0 to its standard hardware base and honors pull configuration
+		// when paired with an explicit/mock pads base.
+		let fromBasesPin = Rp2040Pin.FromBases(sioBase, bankBase, 14u8)
+		t.Equal(fromBasesPin.padsBank0Base as I64, RP2040_PADS_BANK0_BASE as I64)
+		t.Assert(fromBasesPin.IsValid())
+		padsRegs[15] = RP2040_PADS_GPIO_SCHMITT | RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PDE
+		var pullPin = fromBasesPin.WithPadsBase(padsBase)
+		t.Assert(IsOkUnit(pullPin.Configure(.InputPullUp)))
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE == 0u32)
+		t.Assert(IsOkUnit(pullPin.Configure(.InputPullDown)))
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE == 0u32)
+
+		// Explicit zero PADS_BANK0 base rejects pull programming and SIO pad modes cleanly
+		let noPadsPin = Rp2040Pin.FromBases(sioBase, bankBase, 14u8).WithPadsBase(0)
 		t.Assert(IsErrKind(noPadsPin.SetPull(true, false), HalError.InvalidConfig))
+		t.Assert(IsErrKind(noPadsPin.Configure(.InputPullUp), HalError.InvalidConfig))
+		t.Assert(IsErrKind(noPadsPin.Configure(.InputPullDown), HalError.InvalidConfig))
+		t.Assert(IsErrKind(noPadsPin.Configure(.Input), HalError.InvalidConfig))
+		t.Assert(IsErrKind(noPadsPin.Configure(.OutputPushPull), HalError.InvalidConfig))
 	}
 
 	// MCU-3: Stm32f4Usart.Init preserves unrelated CR1 bits (e.g. RXNEIE) while enforcing 8N1/16x
@@ -836,14 +854,14 @@ fun TestPureCalculationsAndRegisterDescriptors(t: ^testing.Test) {
 	}
 
 	// STM32F4 BRR pure baud calculations & bounds
-	t.Equal(match Stm32f4Usart.ComputeBrr(16000000u32, 9600u32) {
+	t.Equal((match Stm32f4Usart.ComputeBrr(16000000u32, 9600u32) {
 		.Ok(v) => v
 		.Err(_) => 0u32
-	} as I64, 1667)
-	t.Equal(match Stm32f4Usart.ComputeBrr(100000000u32, 921600u32) {
+	}) as I64, 1667)
+	t.Equal((match Stm32f4Usart.ComputeBrr(100000000u32, 921600u32) {
 		.Ok(v) => v
 		.Err(_) => 0u32
-	} as I64, 109)
+	}) as I64, 109)
 	t.Assert(match Stm32f4Usart.ComputeBrr(1000000u32, 100000u32) {
 		.Ok(_) => false
 		.Err(e) => e == HalError.InvalidConfig
@@ -871,15 +889,15 @@ fun TestPureCalculationsAndRegisterDescriptors(t: ^testing.Test) {
 
 	// ESP32-C3 UART CLKDIV pure calculations & carry/bounds
 	// 40 MHz / 921600 = 43.4027... -> intDiv=43 (0x2B), frag=round(0.4027*16)=6 -> 0x0060002B
-	t.Equal(match Esp32c3Uart.ComputeClkDiv(40000000u32, 921600u32) {
+	t.Equal((match Esp32c3Uart.ComputeClkDiv(40000000u32, 921600u32) {
 		.Ok(v) => v
 		.Err(_) => 0u32
-	} as I64, 0x0060002B)
+	}) as I64, 0x0060002B)
 	// Fractional rounding carry: 1000 / 32 = 31.25 -> no carry; 3199 / 100 = 31.99 -> frag=16 -> carry to intDiv=32, frag=0
-	t.Equal(match Esp32c3Uart.ComputeClkDiv(3199u32, 100u32) {
+	t.Equal((match Esp32c3Uart.ComputeClkDiv(3199u32, 100u32) {
 		.Ok(v) => v
 		.Err(_) => 0u32
-	} as I64, 32)
+	}) as I64, 32)
 	t.Assert(match Esp32c3Uart.ComputeClkDiv(0u32, 115200u32) {
 		.Ok(_) => false
 		.Err(e) => e == HalError.InvalidConfig
@@ -890,10 +908,10 @@ fun TestPureCalculationsAndRegisterDescriptors(t: ^testing.Test) {
 	})
 
 	// RP2040 PL011 UART baud pure calculations & bounds
-	t.Equal(match Rp2040Uart.ComputeBaudDiv(125000000u32, 9600u32) {
+	t.Equal((match Rp2040Uart.ComputeBaudDiv(125000000u32, 9600u32) {
 		.Ok(v) => v.ibrd
 		.Err(_) => 0u32
-	} as I64, 813)
+	}) as I64, 813)
 	t.Assert(match Rp2040Uart.ComputeBaudDiv(0u32, 115200u32) {
 		.Ok(_) => false
 		.Err(e) => e == HalError.InvalidConfig
