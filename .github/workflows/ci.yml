@@ -39,5 +39,8 @@ jobs:
       - name: Type check
         run: lin check --deny-warnings
 
+      - name: Bare-metal check
+        run: lin check --bare --deny-warnings
+
       - name: Run tests
         run: lin test --no-cache
