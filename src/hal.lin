@@ -101,7 +101,25 @@ pub enum HalError {
 	InvalidPin
 }
 
+def HalError {
+	/// Returns a static diagnostic name for this `HalError` without heap allocation.
+	pub fun Name(self) -> String {
+		match self {
+			.Timeout => "Timeout"
+			.BusError => "BusError"
+			.Nack => "Nack"
+			.Overrun => "Overrun"
+			.InvalidConfig => "InvalidConfig"
+			.InvalidPin => "InvalidPin"
+		}
+	}
+}
+
+pub const HAL_DEFAULT_POLL_LIMIT: U32 = 1000000u32
+
 pub trait OutputPin {
+	/// Default spin-poll iteration limit shared by blocking peripheral drivers.
+
 	/// Portable hardware abstraction layer error kinds.
 
 	/// Portable digital output pin trait.
@@ -282,6 +300,68 @@ def Reg32 {
 			i += 1u32
 		}
 		.Err(.Timeout)
+	}
+}
+
+pub struct RegDesc {
+	pub offset: USize
+}
+
+def RegDesc {
+	/// Relative 32-bit register offset descriptor reusable across peripheral instances.
+
+	pub fun New(offset: USize) -> RegDesc {
+		RegDesc{ offset: offset }
+	}
+
+	pub fun At(self, base: USize) -> Reg32 {
+		Reg32.New(base, self.offset)
+	}
+
+	pub fun Read(self, base: USize) -> U32 {
+		self.At(base).Read()
+	}
+
+	pub fun Write(self, base: USize, val: U32) {
+		self.At(base).Write(val)
+	}
+
+	pub fun SetBits(self, base: USize, mask: U32) {
+		self.At(base).SetBits(mask)
+	}
+
+	pub fun ClearBits(self, base: USize, mask: U32) {
+		self.At(base).ClearBits(mask)
+	}
+
+	pub fun ModifyBits(self, base: USize, clearMask: U32, setMask: U32) {
+		self.At(base).ModifyBits(clearMask, setMask)
+	}
+}
+
+pub struct RegField {
+	pub offset: USize
+	pub shift: U32
+	pub width: U32
+}
+
+def RegField {
+	/// Relative 32-bit register bitfield descriptor (`offset`, `shift`, `width`).
+
+	pub fun New(offset: USize, shift: U32, width: U32) -> RegField {
+		RegField{ offset: offset; shift: shift; width: width }
+	}
+
+	pub fun Mask(self) -> U32 {
+		BitMask(self.shift, self.width)
+	}
+
+	pub fun Read(self, base: USize) -> U32 {
+		Reg32.New(base, self.offset).ReadField(self.shift, self.width)
+	}
+
+	pub fun Write(self, base: USize, val: U32) {
+		Reg32.New(base, self.offset).WriteField(self.shift, self.width, val)
 	}
 }
 

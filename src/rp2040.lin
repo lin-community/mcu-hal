@@ -30,6 +30,10 @@ pub const RP2040_FUNC_I2C: U8 = 3u8
 pub const RP2040_FUNC_PWM: U8 = 4u8
 pub const RP2040_FUNC_SIO: U8 = 5u8
 pub const RP2040_FUNC_NULL: U8 = 31u8
+pub const RP2040_IO_BANK0_CTRL_STRIDE: USize = 8
+pub const RP2040_IO_BANK0_CTRL_OFFSET: USize = 4
+pub const RP2040_IO_BANK0_FUNCSEL_WIDTH: U32 = 5u32
+pub const RP2040_IO_BANK0_MAX_FUNCSEL: U8 = 31u8
 pub const RP2040_PADS_GPIO_BASE: USize = 0x004
 pub const RP2040_PADS_GPIO_SLEWFAST: U32 = 1u32 << 0u32
 pub const RP2040_PADS_GPIO_SCHMITT: U32 = 1u32 << 1u32
@@ -73,6 +77,12 @@ pub const RP2040_PWM_CTR: USize = 0x08
 pub const RP2040_PWM_CC: USize = 0x0C
 pub const RP2040_PWM_TOP: USize = 0x10
 pub const RP2040_PWM_CSR_EN: U32 = 1u32 << 0u32
+pub const RP2040_PWM_MAX_SLICE: U8 = 7u8
+pub const RP2040_PWM_DIV_INT_SHIFT: U32 = 4u32
+pub const RP2040_PWM_DIV_MAX_FRAC: U8 = 15u8
+pub const RP2040_PWM_CC_CHB_SHIFT: U32 = 16u32
+pub const RP2040_UART_IBRD_MAX: U64 = 0xFFFFu64
+pub const RP2040_UART_FBRD_SCALE: U64 = 64u64
 
 pub struct Rp2040Resets {
 	pub base: USize
@@ -190,7 +200,7 @@ def Rp2040Pin {
 	}
 
 	pub fun CtrlReg(self) -> Reg32 {
-		Reg32.New(self.ioBank0Base, self.pin as USize * 8 + 4)
+		Reg32.New(self.ioBank0Base, self.pin as USize * RP2040_IO_BANK0_CTRL_STRIDE + RP2040_IO_BANK0_CTRL_OFFSET)
 	}
 
 	/// Returns the `PADS_BANK0: GPIOx` register descriptor (`0x004 + pin * 4`, RP2040 Datasheet Section 2.19.6.3).
@@ -223,12 +233,12 @@ def Rp2040Pin {
 		Reg32.New(self.sioBase, RP2040_SIO_GPIO_OE_CLR)
 	}
 
-	/// Programs `IO_BANK0.GPIOx_CTRL.FUNCSEL` (bits `4:0`, valid `0..=31`).
+	/// Programs `IO_BANK0.GPIOx_CTRL.FUNCSEL` (bits `4:0`, valid `0..=31`; RP2040 Datasheet Section 2.19.6.1).
 
 	pub fun SetFuncSel(self, funcSel: U8) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		if funcSel > 31u8 { return .Err(.InvalidConfig) }
-		self.CtrlReg().WriteField(0u32, 5u32, funcSel as U32)
+		if funcSel > RP2040_IO_BANK0_MAX_FUNCSEL { return .Err(.InvalidConfig) }
+		self.CtrlReg().WriteField(0u32, RP2040_IO_BANK0_FUNCSEL_WIDTH, funcSel as U32)
 		.Ok(.())
 	}
 
@@ -365,15 +375,15 @@ def Rp2040Uart {
 	/// RP2040 PL011 UART0 / UART1 controller.
 
 	pub fun Uart0() -> Rp2040Uart {
-		Rp2040Uart{ base: RP2040_UART0_BASE; pollLimit: 1000000u32 }
+		Rp2040Uart{ base: RP2040_UART0_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
 	pub fun Uart1() -> Rp2040Uart {
-		Rp2040Uart{ base: RP2040_UART1_BASE; pollLimit: 1000000u32 }
+		Rp2040Uart{ base: RP2040_UART1_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
 	pub fun FromBase(base: USize) -> Rp2040Uart {
-		Rp2040Uart{ base: base; pollLimit: 1000000u32 }
+		Rp2040Uart{ base: base; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
 	pub fun WithPollLimit(self, limit: U32) -> Rp2040Uart {
@@ -404,18 +414,18 @@ def Rp2040Uart {
 		Reg32.New(self.base, RP2040_UART_CR)
 	}
 
-	/// Computes PL011 `IBRD` (`1..=65535`) and `FBRD` (`0..=63`) following the RP2040 datasheet & SDK formula.
+	/// Computes PL011 `IBRD` (`1..=65535`) and `FBRD` (`0..=63`) following the RP2040 Datasheet Section 4.2.7 formula.
 
 	pub fun ComputeBaudDiv(clkPeriHz: U32, baudRate: U32) -> Result[Rp2040BaudDiv, HalError] {
 		if clkPeriHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
 		let div = 8u64 * clkPeriHz as U64 / baudRate as U64
 		var ibrd = div >> 7u64
 		var fbrd = ((div & 0x7Fu64) + 1u64) / 2u64
-		if fbrd >= 64u64 {
+		if fbrd >= RP2040_UART_FBRD_SCALE {
 			ibrd += 1u64
 			fbrd = 0u64
 		}
-		if ibrd == 0u64 || ibrd > 0xFFFFu64 { return .Err(.InvalidConfig) }
+		if ibrd == 0u64 || ibrd > RP2040_UART_IBRD_MAX { return .Err(.InvalidConfig) }
 		.Ok(Rp2040BaudDiv{ ibrd: ibrd as U32; fbrd: fbrd as U32 })
 	}
 
@@ -478,6 +488,25 @@ def Rp2040Uart: SerialRx {
 		}
 		.Err(.Timeout)
 	}
+}
+
+pub struct Rp2040PwmTiming {
+	pub divInt: U8
+	pub top: U16
+}
+
+/// Calculated RP2040 PWM integer clock divider (`divInt` in `1..=255`) and wrap value (`top`).
+
+/// Computes optimal `divInt` and `TOP` for a target RP2040 PWM frequency (RP2040 Datasheet Section 4.5.2.6).
+pub fun Rp2040ComputePwmTiming(sysClkHz: U32, pwmFreqHz: U32) -> Result[Rp2040PwmTiming, HalError] {
+	if sysClkHz == 0u32 || pwmFreqHz == 0u32 { return .Err(.InvalidConfig) }
+	let totalTicks = sysClkHz as U64 / pwmFreqHz as U64
+	if totalTicks < 2u64 { return .Err(.InvalidConfig) }
+	let divInt = (totalTicks - 1u64) / 65536u64 + 1u64
+	if divInt > 255u64 { return .Err(.InvalidConfig) }
+	let top = totalTicks / divInt - 1u64
+	if top == 0u64 || top > 65535u64 { return .Err(.InvalidConfig) }
+	.Ok(Rp2040PwmTiming{ divInt: divInt as U8; top: top as U16 })
 }
 
 pub struct Rp2040PwmChannel {
@@ -546,11 +575,11 @@ def Rp2040PwmChannel {
 	/// Configures 8.4 clock divider (`divInt` in `1..=255`, `divFrac` in `0..=15`) and `TOP` wrap value.
 
 	pub fun Configure(var self, divInt: U8, divFrac: U8, top: U16) -> Result[Unit, HalError] {
-		if self.slice > 7u8 || divInt == 0u8 || divFrac > 15u8 || top == 0u16 {
+		if self.slice > RP2040_PWM_MAX_SLICE || divInt == 0u8 || divFrac > RP2040_PWM_DIV_MAX_FRAC || top == 0u16 {
 			return .Err(.InvalidConfig)
 		}
 		self.top = top
-		let divVal = divInt as U32 << 4u32 | divFrac as U32
+		let divVal = divInt as U32 << RP2040_PWM_DIV_INT_SHIFT | divFrac as U32
 		self.Div().Write(divVal)
 		self.TopReg().Write(top as U32)
 		self.Ctr().Write(0u32)
@@ -560,28 +589,24 @@ def Rp2040PwmChannel {
 	/// Computes `divInt` and `TOP` automatically for a target `pwmFreqHz` from `sysClkHz`.
 
 	pub fun ConfigureFreq(var self, sysClkHz: U32, pwmFreqHz: U32) -> Result[Unit, HalError] {
-		if self.slice > 7u8 || sysClkHz == 0u32 || pwmFreqHz == 0u32 {
-			return .Err(.InvalidConfig)
+		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
+		let timing = match Rp2040ComputePwmTiming(sysClkHz, pwmFreqHz) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
 		}
-		let totalTicks = sysClkHz as U64 / pwmFreqHz as U64
-		if totalTicks < 2u64 { return .Err(.InvalidConfig) }
-		let divInt = (totalTicks - 1u64) / 65536u64 + 1u64
-		if divInt > 255u64 { return .Err(.InvalidConfig) }
-		let top = totalTicks / divInt - 1u64
-		if top == 0u64 || top > 65535u64 { return .Err(.InvalidConfig) }
-		self.Configure(divInt as U8, 0u8, top as U16)
+		self.Configure(timing.divInt, 0u8, timing.top)
 	}
 }
 
 def Rp2040PwmChannel: PwmChannel {
 	pub fun Enable(var self) -> Result[Unit, HalError] {
-		if self.slice > 7u8 { return .Err(.InvalidConfig) }
+		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
 		self.Csr().SetBits(RP2040_PWM_CSR_EN)
 		.Ok(.())
 	}
 
 	pub fun Disable(var self) -> Result[Unit, HalError] {
-		if self.slice > 7u8 { return .Err(.InvalidConfig) }
+		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
 		self.Csr().ClearBits(RP2040_PWM_CSR_EN)
 		.Ok(.())
 	}
@@ -591,10 +616,10 @@ def Rp2040PwmChannel: PwmChannel {
 	}
 
 	pub fun SetDuty(var self, duty: U32) -> Result[Unit, HalError] {
-		if self.slice > 7u8 { return .Err(.InvalidConfig) }
+		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
 		let maxVal = self.top as U32
 		let clamped = if maxVal > 0u32 && duty > maxVal { maxVal } else { duty }
-		let shift: U32 = if self.isChannelB { 16u32 } else { 0u32 }
+		let shift: U32 = if self.isChannelB { RP2040_PWM_CC_CHB_SHIFT } else { 0u32 }
 		self.Cc().WriteField(shift, 16u32, clamped & 0xFFFFu32)
 		.Ok(.())
 	}

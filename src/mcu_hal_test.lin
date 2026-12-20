@@ -804,3 +804,118 @@ fun TestP0Regressions(t: ^testing.Test) {
 		t.Equal(rpUartRegs[0x30 / 4] as I64, (RP2040_UART_CR_LBE | RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE) as I64)
 	}
 }
+
+@Test
+fun TestPureCalculationsAndRegisterDescriptors(t: ^testing.Test) {
+	// HalError.Name static diagnostics
+	t.Equal(HalError.Timeout.Name(), "Timeout")
+	t.Equal(HalError.BusError.Name(), "BusError")
+	t.Equal(HalError.Nack.Name(), "Nack")
+	t.Equal(HalError.Overrun.Name(), "Overrun")
+	t.Equal(HalError.InvalidConfig.Name(), "InvalidConfig")
+	t.Equal(HalError.InvalidPin.Name(), "InvalidPin")
+
+	// RegDesc & RegField helpers on host mock memory
+	let regs = AllocZeroRegs(4)
+	fixed (regs) {
+		let base = unsafe regs.AsPtr() as USize
+		let rDesc = RegDesc.New(4)
+		let fMode = RegField.New(4, 8u32, 4u32)
+		t.Equal(fMode.Mask() as I64, 0x0F00)
+
+		rDesc.Write(base, 0x00000010u32)
+		rDesc.SetBits(base, 0x00000003u32)
+		t.Equal(rDesc.Read(base) as I64, 0x13)
+		rDesc.ClearBits(base, 0x00000001u32)
+		t.Equal(rDesc.Read(base) as I64, 0x12)
+		rDesc.ModifyBits(base, 0x00000010u32, 0x00000020u32)
+		t.Equal(rDesc.Read(base) as I64, 0x22)
+		fMode.Write(base, 0xAu32)
+		t.Equal(fMode.Read(base) as I64, 0xA)
+		t.Equal(rDesc.Read(base) as I64, 0x0A22)
+	}
+
+	// STM32F4 BRR pure baud calculations & bounds
+	t.Equal(match Stm32f4Usart.ComputeBrr(16000000u32, 9600u32) {
+		.Ok(v) => v
+		.Err(_) => 0u32
+	} as I64, 1667)
+	t.Equal(match Stm32f4Usart.ComputeBrr(100000000u32, 921600u32) {
+		.Ok(v) => v
+		.Err(_) => 0u32
+	} as I64, 109)
+	t.Assert(match Stm32f4Usart.ComputeBrr(1000000u32, 100000u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+	t.Assert(match Stm32f4Usart.ComputeBrr(100000000u32, 1000u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+
+	// STM32F4 PWM timing pure calculations & bounds
+	let stmPwm50 = match Stm32f4ComputePwmTiming(100000000u32, 50u32) {
+		.Ok(v) => v
+		.Err(_) => Stm32f4PwmTiming{ psc: 0u32; arr: 0u32 }
+	}
+	t.Equal(stmPwm50.psc as I64, 30)
+	t.Equal(stmPwm50.arr as I64, 64515)
+	t.Assert(match Stm32f4ComputePwmTiming(0u32, 1000u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+	t.Assert(match Stm32f4ComputePwmTiming(1000u32, 1000u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+
+	// ESP32-C3 UART CLKDIV pure calculations & carry/bounds
+	// 40 MHz / 921600 = 43.4027... -> intDiv=43 (0x2B), frag=round(0.4027*16)=6 -> 0x0060002B
+	t.Equal(match Esp32c3Uart.ComputeClkDiv(40000000u32, 921600u32) {
+		.Ok(v) => v
+		.Err(_) => 0u32
+	} as I64, 0x0060002B)
+	// Fractional rounding carry: 1000 / 32 = 31.25 -> no carry; 3199 / 100 = 31.99 -> frag=16 -> carry to intDiv=32, frag=0
+	t.Equal(match Esp32c3Uart.ComputeClkDiv(3199u32, 100u32) {
+		.Ok(v) => v
+		.Err(_) => 0u32
+	} as I64, 32)
+	t.Assert(match Esp32c3Uart.ComputeClkDiv(0u32, 115200u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+	t.Assert(match Esp32c3Uart.ComputeClkDiv(80000000u32, 9600u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+
+	// RP2040 PL011 UART baud pure calculations & bounds
+	t.Equal(match Rp2040Uart.ComputeBaudDiv(125000000u32, 9600u32) {
+		.Ok(v) => v.ibrd
+		.Err(_) => 0u32
+	} as I64, 813)
+	t.Assert(match Rp2040Uart.ComputeBaudDiv(0u32, 115200u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+	t.Assert(match Rp2040Uart.ComputeBaudDiv(1000u32, 115200u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+
+	// RP2040 PWM timing pure calculations & bounds
+	let rpPwm50 = match Rp2040ComputePwmTiming(125000000u32, 50u32) {
+		.Ok(v) => v
+		.Err(_) => Rp2040PwmTiming{ divInt: 0u8; top: 0u16 }
+	}
+	t.Equal(rpPwm50.divInt as I64, 39)
+	t.Equal(rpPwm50.top as I64, 64101)
+	t.Assert(match Rp2040ComputePwmTiming(125000000u32, 0u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+	t.Assert(match Rp2040ComputePwmTiming(125000000u32, 1u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+}

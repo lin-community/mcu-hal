@@ -41,6 +41,16 @@ pub const STM32F4_GPIO_ODR: USize = 0x14
 pub const STM32F4_GPIO_BSRR: USize = 0x18
 pub const STM32F4_GPIO_AFRL: USize = 0x20
 pub const STM32F4_GPIO_AFRH: USize = 0x24
+pub const STM32F4_GPIO_MAX_PIN: U8 = 15u8
+pub const STM32F4_GPIO_MAX_SPEED: U8 = 3u8
+pub const STM32F4_GPIO_MAX_AF: U8 = 15u8
+pub const STM32F4_GPIO_MODER_INPUT: U32 = 0u32
+pub const STM32F4_GPIO_MODER_OUTPUT: U32 = 1u32
+pub const STM32F4_GPIO_MODER_AF: U32 = 2u32
+pub const STM32F4_GPIO_PUPDR_NONE: U32 = 0u32
+pub const STM32F4_GPIO_PUPDR_UP: U32 = 1u32
+pub const STM32F4_GPIO_PUPDR_DOWN: U32 = 2u32
+pub const STM32F4_GPIO_BSRR_RESET_SHIFT: U32 = 16u32
 pub const STM32F4_USART_SR: USize = 0x00
 pub const STM32F4_USART_DR: USize = 0x04
 pub const STM32F4_USART_BRR: USize = 0x08
@@ -58,6 +68,8 @@ pub const STM32F4_USART_CR1_PCE: U32 = 1u32 << 10u32
 pub const STM32F4_USART_CR1_M: U32 = 1u32 << 12u32
 pub const STM32F4_USART_CR1_UE: U32 = 1u32 << 13u32
 pub const STM32F4_USART_CR1_OVER8: U32 = 1u32 << 15u32
+pub const STM32F4_USART_BRR_MIN: U64 = 16u64
+pub const STM32F4_USART_BRR_MAX: U64 = 0xFFFFu64
 pub const STM32F4_TIM_CR1: USize = 0x00
 pub const STM32F4_TIM_EGR: USize = 0x14
 pub const STM32F4_TIM_CCMR1: USize = 0x18
@@ -73,6 +85,9 @@ pub const STM32F4_TIM_CCR4: USize = 0x40
 pub const STM32F4_TIM_CR1_CEN: U32 = 1u32 << 0u32
 pub const STM32F4_TIM_CR1_ARPE: U32 = 1u32 << 7u32
 pub const STM32F4_TIM_EGR_UG: U32 = 1u32 << 0u32
+pub const STM32F4_TIM_CCMR_CH_MASK: U32 = 0xFFu32
+pub const STM32F4_TIM_CCMR_PWM1_PE: U32 = 0x68u32
+pub const STM32F4_TIM_CCER_CH_STRIDE: U32 = 4u32
 pub const STM32F4_SYSTICK_CSR: USize = 0x00
 pub const STM32F4_SYSTICK_RVR: USize = 0x04
 pub const STM32F4_SYSTICK_CVR: USize = 0x08
@@ -218,7 +233,7 @@ def Stm32f4Pin {
 	}
 
 	pub fun IsValid(self) -> Bool {
-		self.pin < 16u8
+		self.pin <= STM32F4_GPIO_MAX_PIN
 	}
 
 	pub fun Moder(self) -> Reg32 {
@@ -249,20 +264,20 @@ def Stm32f4Pin {
 		Reg32.New(self.base, STM32F4_GPIO_BSRR)
 	}
 
-	/// Configures output slew rate (`0`=Low, `1`=Medium, `2`=Fast, `3`=High).
+	/// Configures output slew rate (`0`=Low, `1`=Medium, `2`=Fast, `3`=High; RM0368 Section 8.4.3).
 
 	pub fun SetSpeed(self, speed: U8) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		if speed > 3u8 { return .Err(.InvalidConfig) }
+		if speed > STM32F4_GPIO_MAX_SPEED { return .Err(.InvalidConfig) }
 		self.Ospeedr().WriteField(self.pin as U32 * 2u32, 2u32, speed as U32)
 		.Ok(.())
 	}
 
-	/// Configures the 4-bit alternate function index (`0..=15`) in `AFRL` or `AFRH`.
+	/// Configures the 4-bit alternate function index (`0..=15`) in `AFRL` or `AFRH` (RM0368 Sections 8.4.9-8.4.10).
 
 	pub fun SetAlternate(self, af: U8) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		if af > 15u8 { return .Err(.InvalidConfig) }
+		if af > STM32F4_GPIO_MAX_AF { return .Err(.InvalidConfig) }
 		if self.pin < 8u8 {
 			Reg32.New(self.base, STM32F4_GPIO_AFRL).WriteField(self.pin as U32 * 4u32, 4u32, af as U32)
 		} else {
@@ -271,7 +286,7 @@ def Stm32f4Pin {
 		.Ok(.())
 	}
 
-	/// Configures `MODER`, `OTYPER`, `PUPDR`, and (for `.Alternate`) `AFRL`/`AFRH`.
+	/// Configures `MODER`, `OTYPER`, `PUPDR`, and (for `.Alternate`) `AFRL`/`AFRH` (RM0368 Section 8.4).
 
 	pub fun Configure(self, mode: PinMode) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
@@ -279,34 +294,34 @@ def Stm32f4Pin {
 		let bit1 = Bit(self.pin as U32)
 		match mode {
 			.Input => {
-				self.Moder().WriteField(shift2, 2u32, 0u32)
-				self.Pupdr().WriteField(shift2, 2u32, 0u32)
+				self.Moder().WriteField(shift2, 2u32, STM32F4_GPIO_MODER_INPUT)
+				self.Pupdr().WriteField(shift2, 2u32, STM32F4_GPIO_PUPDR_NONE)
 			}
 			.InputPullUp => {
-				self.Moder().WriteField(shift2, 2u32, 0u32)
-				self.Pupdr().WriteField(shift2, 2u32, 1u32)
+				self.Moder().WriteField(shift2, 2u32, STM32F4_GPIO_MODER_INPUT)
+				self.Pupdr().WriteField(shift2, 2u32, STM32F4_GPIO_PUPDR_UP)
 			}
 			.InputPullDown => {
-				self.Moder().WriteField(shift2, 2u32, 0u32)
-				self.Pupdr().WriteField(shift2, 2u32, 2u32)
+				self.Moder().WriteField(shift2, 2u32, STM32F4_GPIO_MODER_INPUT)
+				self.Pupdr().WriteField(shift2, 2u32, STM32F4_GPIO_PUPDR_DOWN)
 			}
 			.OutputPushPull => {
-				self.Moder().WriteField(shift2, 2u32, 1u32)
+				self.Moder().WriteField(shift2, 2u32, STM32F4_GPIO_MODER_OUTPUT)
 				self.Otyper().ClearBits(bit1)
-				self.Pupdr().WriteField(shift2, 2u32, 0u32)
+				self.Pupdr().WriteField(shift2, 2u32, STM32F4_GPIO_PUPDR_NONE)
 			}
 			.OutputOpenDrain => {
-				self.Moder().WriteField(shift2, 2u32, 1u32)
+				self.Moder().WriteField(shift2, 2u32, STM32F4_GPIO_MODER_OUTPUT)
 				self.Otyper().SetBits(bit1)
-				self.Pupdr().WriteField(shift2, 2u32, 0u32)
+				self.Pupdr().WriteField(shift2, 2u32, STM32F4_GPIO_PUPDR_NONE)
 			}
 			.Alternate(af) => {
-				if af > 15u8 { return .Err(.InvalidConfig) }
+				if af > STM32F4_GPIO_MAX_AF { return .Err(.InvalidConfig) }
 				match self.SetAlternate(af) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				self.Moder().WriteField(shift2, 2u32, 2u32)
+				self.Moder().WriteField(shift2, 2u32, STM32F4_GPIO_MODER_AF)
 				self.Otyper().ClearBits(bit1)
 			}
 		}
@@ -323,7 +338,7 @@ def Stm32f4Pin: OutputPin {
 
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		self.Bsrr().Write(Bit(self.pin as U32 + 16u32))
+		self.Bsrr().Write(Bit(self.pin as U32 + STM32F4_GPIO_BSRR_RESET_SHIFT))
 		.Ok(.())
 	}
 
@@ -370,19 +385,19 @@ def Stm32f4Usart {
 	/// STM32F4 USART1 / USART2 / USART6 driver (16x oversampling, 8N1).
 
 	pub fun Usart1() -> Stm32f4Usart {
-		Stm32f4Usart{ base: STM32F4_USART1_BASE; pollLimit: 1000000u32 }
+		Stm32f4Usart{ base: STM32F4_USART1_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
 	pub fun Usart2() -> Stm32f4Usart {
-		Stm32f4Usart{ base: STM32F4_USART2_BASE; pollLimit: 1000000u32 }
+		Stm32f4Usart{ base: STM32F4_USART2_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
 	pub fun Usart6() -> Stm32f4Usart {
-		Stm32f4Usart{ base: STM32F4_USART6_BASE; pollLimit: 1000000u32 }
+		Stm32f4Usart{ base: STM32F4_USART6_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
 	pub fun FromBase(base: USize) -> Stm32f4Usart {
-		Stm32f4Usart{ base: base; pollLimit: 1000000u32 }
+		Stm32f4Usart{ base: base; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
 	pub fun WithPollLimit(self, limit: U32) -> Stm32f4Usart {
@@ -405,12 +420,14 @@ def Stm32f4Usart {
 		Reg32.New(self.base, STM32F4_USART_CR1)
 	}
 
-	/// Computes the 16-bit `USART_BRR` value for OVER8=0 (`round(pclkHz / baudRate)`).
+	/// Computes the 16-bit `USART_BRR` value for OVER8=0 (`round(pclkHz / baudRate)`, RM0368 Section 19.3.4).
 
 	pub fun ComputeBrr(pclkHz: U32, baudRate: U32) -> Result[U32, HalError] {
 		if pclkHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
 		let brr = (pclkHz as U64 + baudRate as U64 / 2u64) / baudRate as U64
-		if brr < 16u64 || brr > 0xFFFFu64 { return .Err(.InvalidConfig) }
+		if brr < STM32F4_USART_BRR_MIN || brr > STM32F4_USART_BRR_MAX {
+			return .Err(.InvalidConfig)
+		}
 		.Ok(brr as U32)
 	}
 
@@ -550,8 +567,8 @@ def Stm32f4PwmChannel {
 		let ccmrOff = if self.channel <= 2u8 { STM32F4_TIM_CCMR1 } else { STM32F4_TIM_CCMR2 }
 		let isHighHalf = self.channel == 2u8 || self.channel == 4u8
 		let shift: U32 = if isHighHalf { 8u32 } else { 0u32 }
-		// OCxM = 0b110 (PWM Mode 1) at bits [6:4], OCxPE = 1 at bit 3, CCxS = 00 at bits [1:0]
-		Reg32.New(self.base, ccmrOff).ModifyBits(0xFFu32 << shift, 0x68u32 << shift)
+		// OCxM = 0b110 (PWM Mode 1) at bits [6:4], OCxPE = 1 at bit 3, CCxS = 00 at bits [1:0] (RM0368 Section 13.4.7)
+		Reg32.New(self.base, ccmrOff).ModifyBits(STM32F4_TIM_CCMR_CH_MASK << shift, STM32F4_TIM_CCMR_PWM1_PE << shift)
 		Reg32.New(self.base, STM32F4_TIM_EGR).Write(STM32F4_TIM_EGR_UG)
 		Reg32.New(self.base, STM32F4_TIM_CR1).SetBits(STM32F4_TIM_CR1_ARPE | STM32F4_TIM_CR1_CEN)
 		.Ok(.())
@@ -561,14 +578,14 @@ def Stm32f4PwmChannel {
 def Stm32f4PwmChannel: PwmChannel {
 	pub fun Enable(var self) -> Result[Unit, HalError] {
 		if !self.IsValidChannel() { return .Err(.InvalidConfig) }
-		let bit = Bit((self.channel - 1u8) as U32 * 4u32)
+		let bit = Bit((self.channel - 1u8) as U32 * STM32F4_TIM_CCER_CH_STRIDE)
 		Reg32.New(self.base, STM32F4_TIM_CCER).SetBits(bit)
 		.Ok(.())
 	}
 
 	pub fun Disable(var self) -> Result[Unit, HalError] {
 		if !self.IsValidChannel() { return .Err(.InvalidConfig) }
-		let bit = Bit((self.channel - 1u8) as U32 * 4u32)
+		let bit = Bit((self.channel - 1u8) as U32 * STM32F4_TIM_CCER_CH_STRIDE)
 		Reg32.New(self.base, STM32F4_TIM_CCER).ClearBits(bit)
 		.Ok(.())
 	}
