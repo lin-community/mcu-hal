@@ -414,7 +414,7 @@ def Rp2040Uart {
 		RegDesc.New(RP2040_UART_CR)
 	}
 
-	/// `UART_LCR_H` framebreak/parity (`[3:1]`), `WLEN[6:5]`, `FEN[4]`, and `UART_CR` enable bitfield descriptors.
+	/// `UART_LCR_H` parity/stop (`[3:1]`, with framebreak at bit 0), `WLEN[6:5]`, `FEN[4]`, and `UART_CR` enable bitfield descriptors.
 
 	pub fun LcrHParityField() -> RegField {
 		RegField.New(RP2040_UART_LCR_H, 1u32, 3u32)
