@@ -388,28 +388,80 @@ def Rp2040Uart {
 		Rp2040Uart{ base: self.base; pollLimit: limit }
 	}
 
+	/// Relative register descriptors for the PL011 UART block (`DR`/`FR`/`IBRD`/`FBRD`/`LCR_H`/`CR`).
+
+	pub fun DrDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_DR)
+	}
+
+	pub fun FrDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_FR)
+	}
+
+	pub fun IbrdDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_IBRD)
+	}
+
+	pub fun FbrdDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_FBRD)
+	}
+
+	pub fun LcrHDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_LCR_H)
+	}
+
+	pub fun CrDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_CR)
+	}
+
+	/// `UART_LCR_H` framebreak/parity (`[3:1]`), `WLEN[6:5]`, `FEN[4]`, and `UART_CR` enable bitfield descriptors.
+
+	pub fun LcrHParityField() -> RegField {
+		RegField.New(RP2040_UART_LCR_H, 1u32, 3u32)
+	}
+
+	pub fun LcrHWlenField() -> RegField {
+		RegField.New(RP2040_UART_LCR_H, 5u32, 2u32)
+	}
+
+	pub fun LcrHFenField() -> RegField {
+		RegField.New(RP2040_UART_LCR_H, 4u32, 1u32)
+	}
+
+	pub fun CrUartenField() -> RegField {
+		RegField.New(RP2040_UART_CR, 0u32, 1u32)
+	}
+
+	pub fun CrTxeField() -> RegField {
+		RegField.New(RP2040_UART_CR, 8u32, 1u32)
+	}
+
+	pub fun CrRxeField() -> RegField {
+		RegField.New(RP2040_UART_CR, 9u32, 1u32)
+	}
+
 	pub fun Dr(self) -> Reg32 {
-		Reg32.New(self.base, RP2040_UART_DR)
+		Rp2040Uart.DrDesc().At(self.base)
 	}
 
 	pub fun Fr(self) -> Reg32 {
-		Reg32.New(self.base, RP2040_UART_FR)
+		Rp2040Uart.FrDesc().At(self.base)
 	}
 
 	pub fun Ibrd(self) -> Reg32 {
-		Reg32.New(self.base, RP2040_UART_IBRD)
+		Rp2040Uart.IbrdDesc().At(self.base)
 	}
 
 	pub fun Fbrd(self) -> Reg32 {
-		Reg32.New(self.base, RP2040_UART_FBRD)
+		Rp2040Uart.FbrdDesc().At(self.base)
 	}
 
 	pub fun LcrH(self) -> Reg32 {
-		Reg32.New(self.base, RP2040_UART_LCR_H)
+		Rp2040Uart.LcrHDesc().At(self.base)
 	}
 
 	pub fun Cr(self) -> Reg32 {
-		Reg32.New(self.base, RP2040_UART_CR)
+		Rp2040Uart.CrDesc().At(self.base)
 	}
 
 	/// Computes PL011 `IBRD` (`1..=65535`) and `FBRD` (`0..=63`) following the RP2040 Datasheet Section 4.2.7 formula.
@@ -434,11 +486,15 @@ def Rp2040Uart {
 			.Ok(v) => v
 			.Err(e) => return .Err(e)
 		}
-		self.Cr().ClearBits(RP2040_UART_CR_UARTEN)
+		Rp2040Uart.CrUartenField().Write(self.base, 0u32)
 		self.Ibrd().Write(d.ibrd)
 		self.Fbrd().Write(d.fbrd)
-		self.LcrH().ModifyBits(RP2040_UART_LCR_H_FRAME_MASK, RP2040_UART_LCR_H_WLEN_8 | RP2040_UART_LCR_H_FEN)
-		self.Cr().SetBits(RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE)
+		Rp2040Uart.LcrHParityField().Write(self.base, 0u32)
+		Rp2040Uart.LcrHWlenField().Write(self.base, 3u32)
+		Rp2040Uart.LcrHFenField().Write(self.base, 1u32)
+		Rp2040Uart.CrUartenField().Write(self.base, 1u32)
+		Rp2040Uart.CrTxeField().Write(self.base, 1u32)
+		Rp2040Uart.CrRxeField().Write(self.base, 1u32)
 		.Ok(.())
 	}
 }

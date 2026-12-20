@@ -295,10 +295,24 @@ fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
 
 	let usartRegs = AllocZeroRegs(8)
 	fixed (usartRegs) {
-		var u = Stm32f4Usart.FromBase(unsafe usartRegs.AsPtr() as USize).WithPollLimit(4u32)
+		let usartBase = unsafe usartRegs.AsPtr() as USize
+		var u = Stm32f4Usart.FromBase(usartBase).WithPollLimit(4u32)
 		t.Assert(IsOkUnit(u.Init(100000000u32, 115200u32)))
 		t.Equal(usartRegs[0x08 / 4] as I64, 868)
 		t.Equal(usartRegs[0x0C / 4] as I64, (STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE) as I64)
+		// RegDesc / RegField descriptors map onto the same USART SR/DR/BRR/CR1/CR2/CR3 layout.
+		t.Equal(Stm32f4Usart.BrrDesc().Read(usartBase) as I64, 868)
+		t.Equal(Stm32f4Usart.Cr1Desc().Read(usartBase) as I64, (STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE) as I64)
+		t.Equal(Stm32f4Usart.Cr1UeField().Read(usartBase) as I64, 1)
+		t.Equal(Stm32f4Usart.Cr1TeField().Read(usartBase) as I64, 1)
+		t.Equal(Stm32f4Usart.Cr1ReField().Read(usartBase) as I64, 1)
+		t.Equal(Stm32f4Usart.Cr1MField().Read(usartBase) as I64, 0)
+		t.Equal(Stm32f4Usart.Cr1PceField().Read(usartBase) as I64, 0)
+		t.Equal(Stm32f4Usart.Cr1Over8Field().Read(usartBase) as I64, 0)
+		t.Equal(Stm32f4Usart.Cr2StopField().Read(usartBase) as I64, 0)
+		t.Equal(u.Cr3().Read() as I64, 0)
+		u.Cr3().Write(0x00000100u32)
+		t.Equal(Stm32f4Usart.Cr3Desc().Read(usartBase) as I64, 0x100)
 
 		// TXE == 0 -> TryWriteByte returns false, WriteByte times out
 		t.Assert(match u.TryWriteByte(b'A') {
@@ -438,12 +452,24 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 
 	let uartRegs = AllocZeroRegs(36)
 	fixed (uartRegs) {
-		var u = Esp32c3Uart.FromBase(unsafe uartRegs.AsPtr() as USize).WithPollLimit(4u32)
+		let uartBase = unsafe uartRegs.AsPtr() as USize
+		var u = Esp32c3Uart.FromBase(uartBase).WithPollLimit(4u32)
 		t.Assert(IsOkUnit(u.Init(40000000u32, 115200u32)))
 		t.Equal(uartRegs[0x14 / 4] as I64, 0x0040015B)
 		t.Equal(uartRegs[0x20 / 4] as I64, ESP32C3_UART_CONF0_8N1 as I64)
 		t.Assert(uartRegs[0x80 / 4] & ESP32C3_UART_ID_REG_UPDATE != 0u32)
 		t.Equal(uartRegs[0x7C / 4] as I64, 0)
+		// RegDesc / RegField descriptors validate UART_CLKDIV, UART_CONF0 frame fields, and UART_ID.REG_UPDATE.
+		t.Equal(Esp32c3Uart.ClkDivDesc().Read(uartBase) as I64, 0x0040015B)
+		t.Equal(Esp32c3Uart.ClkDivFragField().Read(uartBase) as I64, 4)
+		t.Equal(Esp32c3Uart.ClkDivIntField().Read(uartBase) as I64, 0x15B)
+		t.Equal(Esp32c3Uart.Conf0Desc().Read(uartBase) as I64, ESP32C3_UART_CONF0_8N1 as I64)
+		t.Equal(Esp32c3Uart.Conf0ParityField().Read(uartBase) as I64, 0)
+		t.Equal(Esp32c3Uart.Conf0ParityEnField().Read(uartBase) as I64, 0)
+		t.Equal(Esp32c3Uart.Conf0BitNumField().Read(uartBase) as I64, 3)
+		t.Equal(Esp32c3Uart.Conf0StopBitField().Read(uartBase) as I64, 1)
+		t.Equal(Esp32c3Uart.IdDesc().Read(uartBase) as I64, ESP32C3_UART_ID_REG_UPDATE as I64)
+		t.Equal(Esp32c3Uart.IdRegUpdateField().Read(uartBase) as I64, 1)
 
 		t.Assert(IsOkUnit(u.WriteByte(b'Z')))
 		t.Equal(uartRegs[0] as I64, 0x5A)
@@ -573,12 +599,22 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 
 	let uartRegs = AllocZeroRegs(16)
 	fixed (uartRegs) {
-		var u = Rp2040Uart.FromBase(unsafe uartRegs.AsPtr() as USize).WithPollLimit(4u32)
+		let uartBase = unsafe uartRegs.AsPtr() as USize
+		var u = Rp2040Uart.FromBase(uartBase).WithPollLimit(4u32)
 		t.Assert(IsOkUnit(u.Init(125000000u32, 115200u32)))
 		t.Equal(uartRegs[0x24 / 4] as I64, 67)
 		t.Equal(uartRegs[0x28 / 4] as I64, 52)
 		t.Equal(uartRegs[0x2C / 4] as I64, (RP2040_UART_LCR_H_WLEN_8 | RP2040_UART_LCR_H_FEN) as I64)
 		t.Equal(uartRegs[0x30 / 4] as I64, (RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE) as I64)
+		// RegDesc / RegField descriptors validate PL011 IBRD/FBRD/LCR_H/CR register and field access.
+		t.Equal(Rp2040Uart.IbrdDesc().Read(uartBase) as I64, 67)
+		t.Equal(Rp2040Uart.FbrdDesc().Read(uartBase) as I64, 52)
+		t.Equal(Rp2040Uart.LcrHParityField().Read(uartBase) as I64, 0)
+		t.Equal(Rp2040Uart.LcrHWlenField().Read(uartBase) as I64, 3)
+		t.Equal(Rp2040Uart.LcrHFenField().Read(uartBase) as I64, 1)
+		t.Equal(Rp2040Uart.CrUartenField().Read(uartBase) as I64, 1)
+		t.Equal(Rp2040Uart.CrTxeField().Read(uartBase) as I64, 1)
+		t.Equal(Rp2040Uart.CrRxeField().Read(uartBase) as I64, 1)
 
 		t.Assert(IsOkUnit(u.WriteByte(b'P')))
 		t.Equal(uartRegs[0] as I64, 0x50)
@@ -876,6 +912,15 @@ fun TestPureCalculationsAndRegisterDescriptors(t: ^testing.Test) {
 		t.Equal(fMode.Read(base) as I64, 0xA)
 		t.Equal(rDesc.Read(base) as I64, 0x0A22)
 	}
+
+	// Driver descriptor masks match architectural register bit positions.
+	t.Equal(Stm32f4Usart.Cr2StopField().Mask() as I64, STM32F4_USART_CR2_STOP_MASK as I64)
+	t.Equal(Stm32f4Usart.Cr1UeField().Mask() as I64, STM32F4_USART_CR1_UE as I64)
+	t.Equal(Esp32c3Uart.Conf0BitNumField().Mask() as I64, (0x3u32 << 2u32) as I64)
+	t.Equal(Esp32c3Uart.Conf0StopBitField().Mask() as I64, (0x3u32 << 4u32) as I64)
+	t.Equal(Esp32c3Uart.IdRegUpdateField().Mask() as I64, ESP32C3_UART_ID_REG_UPDATE as I64)
+	t.Equal(Rp2040Uart.LcrHWlenField().Mask() as I64, (0x3u32 << 5u32) as I64)
+	t.Equal(Rp2040Uart.CrRxeField().Mask() as I64, RP2040_UART_CR_RXE as I64)
 
 	// STM32F4 BRR pure baud calculations & bounds
 	t.Equal((match Stm32f4Usart.ComputeBrr(16000000u32, 9600u32) {

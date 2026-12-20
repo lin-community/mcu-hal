@@ -271,24 +271,88 @@ def Esp32c3Uart {
 		Esp32c3Uart{ base: self.base; pollLimit: limit }
 	}
 
+	/// Relative register descriptors for the UART register block (`FIFO`/`INT_RAW`/`CLKDIV`/`STATUS`/`CONF0`/`CONF1`/`DATE`/`ID`).
+
+	pub fun FifoDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_FIFO)
+	}
+
+	pub fun IntRawDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_INT_RAW)
+	}
+
+	pub fun ClkDivDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_CLKDIV)
+	}
+
+	pub fun StatusDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_STATUS)
+	}
+
+	pub fun Conf0Desc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_CONF0)
+	}
+
+	pub fun Conf1Desc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_CONF1)
+	}
+
+	pub fun DateDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_DATE)
+	}
+
+	pub fun IdDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_ID)
+	}
+
+	/// `UART_CLKDIV`, `UART_CONF0` frame fields, and `UART_ID.REG_UPDATE` bitfield descriptors.
+
+	pub fun ClkDivIntField() -> RegField {
+		RegField.New(ESP32C3_UART_CLKDIV, 0u32, 12u32)
+	}
+
+	pub fun ClkDivFragField() -> RegField {
+		RegField.New(ESP32C3_UART_CLKDIV, ESP32C3_UART_CLKDIV_FRAG_SHIFT, 4u32)
+	}
+
+	pub fun Conf0ParityField() -> RegField {
+		RegField.New(ESP32C3_UART_CONF0, 0u32, 1u32)
+	}
+
+	pub fun Conf0ParityEnField() -> RegField {
+		RegField.New(ESP32C3_UART_CONF0, 1u32, 1u32)
+	}
+
+	pub fun Conf0BitNumField() -> RegField {
+		RegField.New(ESP32C3_UART_CONF0, ESP32C3_UART_CONF0_BIT_NUM_SHIFT, 2u32)
+	}
+
+	pub fun Conf0StopBitField() -> RegField {
+		RegField.New(ESP32C3_UART_CONF0, ESP32C3_UART_CONF0_STOP_BIT_SHIFT, 2u32)
+	}
+
+	pub fun IdRegUpdateField() -> RegField {
+		RegField.New(ESP32C3_UART_ID, 31u32, 1u32)
+	}
+
 	pub fun Fifo(self) -> Reg32 {
-		Reg32.New(self.base, ESP32C3_UART_FIFO)
+		Esp32c3Uart.FifoDesc().At(self.base)
 	}
 
 	pub fun ClkDiv(self) -> Reg32 {
-		Reg32.New(self.base, ESP32C3_UART_CLKDIV)
+		Esp32c3Uart.ClkDivDesc().At(self.base)
 	}
 
 	pub fun Status(self) -> Reg32 {
-		Reg32.New(self.base, ESP32C3_UART_STATUS)
+		Esp32c3Uart.StatusDesc().At(self.base)
 	}
 
 	pub fun Conf0(self) -> Reg32 {
-		Reg32.New(self.base, ESP32C3_UART_CONF0)
+		Esp32c3Uart.Conf0Desc().At(self.base)
 	}
 
 	pub fun Id(self) -> Reg32 {
-		Reg32.New(self.base, ESP32C3_UART_ID)
+		Esp32c3Uart.IdDesc().At(self.base)
 	}
 
 	/// Computes the packed `UART_CLKDIV_REG` value: `(frag << 20) | (intDiv & 0xFFF)` (ESP32-C3 TRM Section 25.6).
@@ -328,8 +392,11 @@ def Esp32c3Uart {
 			.Err(e) => return .Err(e)
 		}
 		self.ClkDiv().Write(clkDiv)
-		self.Conf0().ModifyBits(ESP32C3_UART_CONF0_FRAME_MASK, ESP32C3_UART_CONF0_8N1)
-		self.Id().SetBits(ESP32C3_UART_ID_REG_UPDATE)
+		Esp32c3Uart.Conf0ParityField().Write(self.base, 0u32)
+		Esp32c3Uart.Conf0ParityEnField().Write(self.base, 0u32)
+		Esp32c3Uart.Conf0BitNumField().Write(self.base, 3u32)
+		Esp32c3Uart.Conf0StopBitField().Write(self.base, 1u32)
+		Esp32c3Uart.IdRegUpdateField().Write(self.base, 1u32)
 		.Ok(.())
 	}
 }
