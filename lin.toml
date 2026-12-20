@@ -1,0 +1,11 @@
+[package]
+name = "mcu-hal"
+version = "0.1.0"
+lin = ">=0.18.0"
+entry = "src"
+bare = true
+description = "Pure-Lin bare-metal MCU and Board Hardware Abstraction Layer (HAL) with STM32F4, ESP32-C3, and RP2040 drivers."
+description_zh = "纯 Lin 零 GC 裸机微控制器与开发板硬件抽象层（HAL），内置 STM32F4、ESP32-C3 与 RP2040 驱动及开发板预设。"
+license = "Apache-2.0"
+
+[dependencies]

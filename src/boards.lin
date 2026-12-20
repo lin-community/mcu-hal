@@ -1,0 +1,151 @@
+//! Ready-to-use Board Support Presets for popular STM32F4, ESP32-C3, and RP2040 development boards.
+@file:NoGC
+
+pub struct Stm32f4BlackPill {}
+
+def Stm32f4BlackPill {
+	pub const HSE_HZ: U32 = 25000000u32
+	pub const SYSCLK_HZ: U32 = 100000000u32
+	pub const APB1_HZ: U32 = 50000000u32
+	pub const APB2_HZ: U32 = 100000000u32
+	pub const LED_PIN: U8 = 13u8
+	pub const LED_ACTIVE_LOW: Bool = true
+	pub const KEY_PIN: U8 = 0u8
+	pub const UART1_TX_PIN: U8 = 9u8
+	pub const UART1_RX_PIN: U8 = 10u8
+	pub const UART1_AF: U8 = 7u8
+	pub const UART2_TX_PIN: U8 = 2u8
+	pub const UART2_RX_PIN: U8 = 3u8
+	pub const UART2_AF: U8 = 7u8
+	pub const I2C1_SCL_PIN: U8 = 6u8
+	pub const I2C1_SDA_PIN: U8 = 7u8
+	pub const I2C1_AF: U8 = 4u8
+	pub const SPI1_CS_PIN: U8 = 4u8
+	pub const SPI1_SCK_PIN: U8 = 5u8
+	pub const SPI1_MISO_PIN: U8 = 6u8
+	pub const SPI1_MOSI_PIN: U8 = 7u8
+	pub const SPI1_AF: U8 = 5u8
+
+	/// WeAct Black Pill (STM32F411CEU6) board pinout and clock presets.
+
+	// On-board blue LED on PC13 (active low) and user key on PA0 (active low)
+
+	// Default USART1 (PA9 TX / PA10 RX, AF7) and USART2 (PA2 TX / PA3 RX, AF7)
+
+	// Default I2C1 (PB6 SCL / PB7 SDA, AF4)
+
+	// Default SPI1 (PA5 SCK / PA6 MISO / PA7 MOSI, AF5; PA4 CS)
+
+	pub fun LedPin() -> Stm32f4Pin {
+		Stm32f4Pin.New(.PortC, Stm32f4BlackPill.LED_PIN)
+	}
+
+	pub fun KeyPin() -> Stm32f4Pin {
+		Stm32f4Pin.New(.PortA, Stm32f4BlackPill.KEY_PIN)
+	}
+
+	pub fun Uart1() -> Stm32f4Usart {
+		Stm32f4Usart.Usart1()
+	}
+
+	pub fun Uart2() -> Stm32f4Usart {
+		Stm32f4Usart.Usart2()
+	}
+
+	pub fun Rcc() -> Stm32f4Rcc {
+		Stm32f4Rcc.New()
+	}
+
+	pub fun SysTick() -> Stm32f4SysTick {
+		Stm32f4SysTick.New(Stm32f4BlackPill.SYSCLK_HZ)
+	}
+}
+
+pub struct Esp32c3SuperMini {}
+
+def Esp32c3SuperMini {
+	pub const CPU_CLK_HZ: U32 = 160000000u32
+	pub const APB_CLK_HZ: U32 = 80000000u32
+	pub const XTAL_CLK_HZ: U32 = 40000000u32
+	pub const LED_PIN: U8 = 8u8
+	pub const LED_ACTIVE_LOW: Bool = true
+	pub const BOOT_PIN: U8 = 9u8
+	pub const UART0_TX_PIN: U8 = 21u8
+	pub const UART0_RX_PIN: U8 = 20u8
+	pub const I2C_SDA_PIN: U8 = 8u8
+	pub const I2C_SCL_PIN: U8 = 9u8
+	pub const SPI_SCK_PIN: U8 = 4u8
+	pub const SPI_MISO_PIN: U8 = 5u8
+	pub const SPI_MOSI_PIN: U8 = 6u8
+	pub const SPI_CS_PIN: U8 = 7u8
+
+	/// ESP32-C3 SuperMini board pinout and clock presets.
+
+	// On-board blue LED on GPIO8 (active low) and Boot button on GPIO9
+
+	// Default UART0 pins (GPIO21 TX / GPIO20 RX)
+
+	// Default I2C pins (GPIO8 SDA / GPIO9 SCL)
+
+	// Default SPI pins (GPIO4 SCK / GPIO5 MISO / GPIO6 MOSI / GPIO7 CS)
+
+	pub fun LedPin() -> Esp32c3Pin {
+		Esp32c3Pin.New(Esp32c3SuperMini.LED_PIN)
+	}
+
+	pub fun BootPin() -> Esp32c3Pin {
+		Esp32c3Pin.New(Esp32c3SuperMini.BOOT_PIN)
+	}
+
+	pub fun Uart0() -> Esp32c3Uart {
+		Esp32c3Uart.Uart0()
+	}
+
+	pub fun Timg0() -> Esp32c3Timg {
+		Esp32c3Timg.Timg0()
+	}
+}
+
+pub struct RaspberryPiPico {}
+
+def RaspberryPiPico {
+	pub const XOSC_HZ: U32 = 12000000u32
+	pub const SYS_CLK_HZ: U32 = 125000000u32
+	pub const PERI_CLK_HZ: U32 = 125000000u32
+	pub const LED_PIN: U8 = 25u8
+	pub const LED_ACTIVE_LOW: Bool = false
+	pub const UART0_TX_PIN: U8 = 0u8
+	pub const UART0_RX_PIN: U8 = 1u8
+	pub const I2C0_SDA_PIN: U8 = 4u8
+	pub const I2C0_SCL_PIN: U8 = 5u8
+	pub const SPI0_RX_PIN: U8 = 16u8
+	pub const SPI0_CS_PIN: U8 = 17u8
+	pub const SPI0_SCK_PIN: U8 = 18u8
+	pub const SPI0_TX_PIN: U8 = 19u8
+
+	/// Raspberry Pi Pico (RP2040) board pinout and clock presets.
+
+	// On-board green LED on GPIO25 (active high; PWM slice 4 channel B)
+
+	// Default UART0 pins (GPIO0 TX / GPIO1 RX, FUNCSEL = UART)
+
+	// Default I2C0 pins (GPIO4 SDA / GPIO5 SCL, FUNCSEL = I2C)
+
+	// Default SPI0 pins (GPIO18 SCK / GPIO16 RX / GPIO19 TX / GPIO17 CSn, FUNCSEL = SPI)
+
+	pub fun LedPin() -> Rp2040Pin {
+		Rp2040Pin.New(RaspberryPiPico.LED_PIN)
+	}
+
+	pub fun LedPwm() -> Rp2040PwmChannel {
+		Rp2040PwmChannel.ForPin(RaspberryPiPico.LED_PIN)
+	}
+
+	pub fun Uart0() -> Rp2040Uart {
+		Rp2040Uart.Uart0()
+	}
+
+	pub fun Resets() -> Rp2040Resets {
+		Rp2040Resets.New()
+	}
+}

@@ -1,0 +1,722 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+fun AllocZeroRegs(words: I64) -> List[U32] {
+	let buf: List[U32] = []
+	var i: I64 = 0
+	for i < words {
+		buf.Push(0u32)
+		i += 1
+	}
+	buf
+}
+
+fun IsOkUnit(r: Result[Unit, HalError]) -> Bool {
+	match r {
+		.Ok(_) => true
+		.Err(_) => false
+	}
+}
+
+fun IsErrKind(r: Result[Unit, HalError], want: HalError) -> Bool {
+	match r {
+		.Ok(_) => false
+		.Err(e) => e == want
+	}
+}
+
+struct MockSpiBus {
+	pub xorMask: U8
+	pub txCount: I64
+}
+
+def MockSpiBus: SpiBus {
+	// Mock SPI bus implementation verifying zero-GC SpiBus trait polymorphism.
+
+	pub fun TransferByte(var self, tx: U8) -> Result[U8, HalError] {
+		self.txCount += 1
+		.Ok(tx ^ self.xorMask)
+	}
+
+	pub fun WriteBytes(var self, data: Slice[U8]) -> Result[Unit, HalError] {
+		self.txCount += data.Len()
+		.Ok(.())
+	}
+
+	pub fun TransferInPlace(var self, buf: *U8, len: I64) -> Result[Unit, HalError] {
+		if len < 0 { return .Err(.InvalidConfig) }
+		var i: I64 = 0
+		for i < len {
+			unsafe {
+				let v = buf[i]
+				buf[i] = v ^ self.xorMask
+			}
+			self.txCount += 1
+			i += 1
+		}
+		.Ok(.())
+	}
+}
+
+struct MockI2cBus {
+	pub validAddr: U8
+	pub lastReg: U8
+	pub regVal: U8
+}
+
+def MockI2cBus: I2cBus {
+	// Mock I2C bus implementation verifying zero-GC I2cBus trait polymorphism.
+
+	pub fun Write(var self, addr: U8, data: Slice[U8]) -> Result[Unit, HalError] {
+		if addr != self.validAddr { return .Err(.Nack) }
+		if data.Len() >= 2 {
+			self.lastReg = data.Get(0) ?? 0u8
+			self.regVal = data.Get(1) ?? 0u8
+		}
+		.Ok(.())
+	}
+
+	pub fun Read(var self, addr: U8, buf: *U8, len: I64) -> Result[Unit, HalError] {
+		if addr != self.validAddr { return .Err(.Nack) }
+		var i: I64 = 0
+		for i < len {
+			unsafe {
+				buf[i] = self.regVal
+			}
+			i += 1
+		}
+		.Ok(.())
+	}
+
+	pub fun WriteRead(var self, addr: U8, tx: Slice[U8], rxBuf: *U8, rxLen: I64) -> Result[Unit, HalError] {
+		if addr != self.validAddr { return .Err(.Nack) }
+		if tx.Len() > 0 {
+			self.lastReg = tx.Get(0) ?? 0u8
+		}
+		self.Read(addr, rxBuf, rxLen)
+	}
+}
+
+fun GenericSpiRoundTrip[S](var spi: S, b: U8) -> Result[U8, HalError] where S: SpiBus {
+	spi.TransferByte(b)
+}
+
+fun GenericI2cProbeReg[B](var bus: B, addr: U8, reg: U8) -> Result[U8, HalError] where B: I2cBus {
+	var tx: Array[U8, 1] = [reg]
+	var rx: Array[U8, 1] = [0u8]
+	let res = unsafe { bus.WriteRead(addr, tx.AsSlice(), rx.AsPtr(), 1) }
+	match res {
+		.Ok(_) => .Ok(rx[0])
+		.Err(e) => .Err(e)
+	}
+}
+
+@Test
+fun TestCoreHalTypesAndReg32(t: ^testing.Test) {
+	t.Assert(PinState.High.IsHigh())
+	t.Assert(!PinState.High.IsLow())
+	t.Assert(PinState.Low.IsLow())
+	t.Assert(PinState.Low.Invert() == PinState.High)
+	t.Assert(PinState.High.Invert() == PinState.Low)
+	t.Assert(PinState.FromBool(true) == PinState.High)
+	t.Assert(PinState.FromBool(false) == PinState.Low)
+
+	t.Assert(PinMode.Input == PinMode.Input)
+	t.Assert(PinMode.Alternate(7u8) == PinMode.Alternate(7u8))
+	t.Assert(!(PinMode.Alternate(7u8) == PinMode.Alternate(5u8)))
+	t.Assert(!(PinMode.OutputPushPull == PinMode.OutputOpenDrain))
+
+	t.Equal(Bit(0u32) as I64, 1)
+	t.Equal(Bit(5u32) as I64, 32)
+	t.Equal(Bit(32u32) as I64, 0)
+	t.Equal(BitMask(4u32, 4u32) as I64, 0xF0)
+	t.Equal(BitMask(0u32, 0u32) as I64, 0)
+
+	var mem: Array[U32, 4] = Array.Zero()
+	let ptr = unsafe mem.AsPtr()
+	let r0 = Reg32.FromPtr(ptr, 0)
+	let r2 = Reg32.FromPtr(ptr, 8)
+	t.Equal((r2.Addr() - r0.Addr()) as I64, 8)
+
+	r0.Write(0x000000A0u32)
+	t.Equal(r0.Read() as I64, 0xA0)
+	r0.SetBits(0x05u32)
+	t.Equal(r0.Read() as I64, 0xA5)
+	r0.ClearBits(0x20u32)
+	t.Equal(r0.Read() as I64, 0x85)
+	r0.ModifyBits(0x05u32, 0x12u32)
+	t.Equal(r0.Read() as I64, 0x92)
+	r0.WriteField(8u32, 4u32, 0xCu32)
+	t.Equal(r0.ReadField(8u32, 4u32) as I64, 0xC)
+	t.Assert(r0.TestBits(0x0C00u32))
+	t.Assert(r0.AnyBits(0x0002u32))
+
+	t.Assert(IsOkUnit(r0.WaitBitsSet(0x0C00u32, 4u32)))
+	t.Assert(IsErrKind(r0.WaitBitsSet(0x8000u32, 3u32), HalError.Timeout))
+	t.Assert(IsOkUnit(r0.WaitBitsClear(0x8000u32, 4u32)))
+	t.Assert(IsErrKind(r0.WaitBitsClear(0x0C00u32, 3u32), HalError.Timeout))
+
+	var delay = SpinDelay.FromClock(16000000u32, 4u32)
+	t.Equal(delay.cyclesPerUs as I64, 4)
+	delay.DelayUs(2u32)
+}
+
+@Test
+fun TestStm32f4RccAndGpio(t: ^testing.Test) {
+	t.Equal(Stm32f4Port.PortA.BaseAddr() as I64, 0x40020000)
+	t.Equal(Stm32f4Port.PortC.BaseAddr() as I64, 0x40020800)
+	t.Equal(Stm32f4Port.PortH.BaseAddr() as I64, 0x40021C00)
+
+	let rccRegs = AllocZeroRegs(32)
+	fixed (rccRegs) {
+		let rcc = Stm32f4Rcc.FromBase(unsafe rccRegs.AsPtr() as USize)
+		rcc.EnableGpioClock(.PortA)
+		rcc.EnableGpioClock(.PortC)
+		t.Assert(rcc.IsGpioClockEnabled(.PortA))
+		t.Assert(rcc.IsGpioClockEnabled(.PortC))
+		t.Assert(!rcc.IsGpioClockEnabled(.PortB))
+		t.Equal(rccRegs[0x30 / 4] as I64, 0x05)
+
+		rcc.DisableGpioClock(.PortA)
+		t.Assert(!rcc.IsGpioClockEnabled(.PortA))
+		t.Equal(rccRegs[0x30 / 4] as I64, 0x04)
+
+		rcc.EnableUsart1Clock()
+		rcc.EnableUsart6Clock()
+		rcc.EnableSpi1Clock()
+		t.Equal(rccRegs[0x44 / 4] as I64, (STM32F4_RCC_APB2_USART1EN | STM32F4_RCC_APB2_USART6EN | STM32F4_RCC_APB2_SPI1EN) as I64)
+
+		rcc.EnableUsart2Clock()
+		rcc.EnableI2c1Clock()
+		t.Assert(IsOkUnit(rcc.EnableTimClock(2u8)))
+		t.Assert(IsOkUnit(rcc.EnableTimClock(5u8)))
+		t.Assert(IsErrKind(rcc.EnableTimClock(1u8), HalError.InvalidConfig))
+		t.Assert(IsErrKind(rcc.EnableTimClock(6u8), HalError.InvalidConfig))
+		let expectedApb1 = STM32F4_RCC_APB1_USART2EN | STM32F4_RCC_APB1_I2C1EN | STM32F4_RCC_APB1_TIM2EN | STM32F4_RCC_APB1_TIM5EN
+		t.Equal(rccRegs[0x40 / 4] as I64, expectedApb1 as I64)
+	}
+
+	let gpioRegs = AllocZeroRegs(16)
+	fixed (gpioRegs) {
+		let base = unsafe gpioRegs.AsPtr() as USize
+		var pa5 = Stm32f4Pin.FromBase(base, 5u8)
+		t.Assert(IsOkUnit(pa5.Configure(.OutputPushPull)))
+		t.Assert(IsOkUnit(pa5.SetSpeed(3u8)))
+		t.Equal((gpioRegs[0] >> 10u32 & 3u32) as I64, 1)
+		t.Equal((gpioRegs[1] >> 5u32 & 1u32) as I64, 0)
+		t.Equal((gpioRegs[2] >> 10u32 & 3u32) as I64, 3)
+
+		var pa6 = Stm32f4Pin.FromBase(base, 6u8)
+		t.Assert(IsOkUnit(pa6.Configure(.OutputOpenDrain)))
+		t.Equal((gpioRegs[1] >> 6u32 & 1u32) as I64, 1)
+
+		var pa0 = Stm32f4Pin.FromBase(base, 0u8)
+		t.Assert(IsOkUnit(pa0.Configure(.InputPullUp)))
+		t.Equal((gpioRegs[0] & 3u32) as I64, 0)
+		t.Equal((gpioRegs[3] & 3u32) as I64, 1)
+
+		var pa1 = Stm32f4Pin.FromBase(base, 1u8)
+		t.Assert(IsOkUnit(pa1.Configure(.InputPullDown)))
+		t.Equal((gpioRegs[3] >> 2u32 & 3u32) as I64, 2)
+
+		var pa2 = Stm32f4Pin.FromBase(base, 2u8)
+		t.Assert(IsOkUnit(pa2.Configure(.Alternate(7u8))))
+		t.Equal((gpioRegs[0] >> 4u32 & 3u32) as I64, 2)
+		t.Equal((gpioRegs[0x20 / 4] >> 8u32 & 0xFu32) as I64, 7)
+
+		var pa9 = Stm32f4Pin.FromBase(base, 9u8)
+		t.Assert(IsOkUnit(pa9.Configure(.Alternate(7u8))))
+		t.Equal((gpioRegs[0x24 / 4] >> 4u32 & 0xFu32) as I64, 7)
+
+		// BSRR atomic set/reset & toggle via ODR
+		t.Assert(IsOkUnit(pa5.SetHigh()))
+		t.Equal(gpioRegs[0x18 / 4] as I64, (1u32 << 5u32) as I64)
+		t.Assert(IsOkUnit(pa5.SetLow()))
+		t.Equal(gpioRegs[0x18 / 4] as I64, (1u32 << 21u32) as I64)
+
+		gpioRegs[0x14 / 4] = 0u32
+		t.Assert(IsOkUnit(pa5.Toggle()))
+		t.Equal(gpioRegs[0x18 / 4] as I64, (1u32 << 5u32) as I64)
+		gpioRegs[0x14 / 4] = 1u32 << 5u32
+		t.Assert(IsOkUnit(pa5.Toggle()))
+		t.Equal(gpioRegs[0x18 / 4] as I64, (1u32 << 21u32) as I64)
+
+		// IDR input reading
+		gpioRegs[0x10 / 4] = 1u32 << 0u32
+		let st0 = match pa0.ReadState() {
+			.Ok(v) => v
+			.Err(_) => PinState.Low
+		}
+		t.Assert(st0 == PinState.High)
+		t.Assert(match pa0.IsHigh() {
+			.Ok(v) => v
+			.Err(_) => false
+		})
+		gpioRegs[0x10 / 4] = 0u32
+		t.Assert(match pa0.IsLow() {
+			.Ok(v) => v
+			.Err(_) => false
+		})
+
+		// Invalid pin bounds
+		var badPin = Stm32f4Pin.FromBase(base, 16u8)
+		t.Assert(IsErrKind(badPin.Configure(.Input), HalError.InvalidPin))
+		t.Assert(IsErrKind(badPin.SetHigh(), HalError.InvalidPin))
+	}
+}
+
+@Test
+fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
+	// BRR calculation checks against RM0090 / RM0368 datasheet tables
+	let brr16 = match Stm32f4Usart.ComputeBrr(16000000u32, 115200u32) {
+		.Ok(v) => v
+		.Err(_) => 0u32
+	}
+	t.Equal(brr16 as I64, 0x008B)
+
+	let brr84 = match Stm32f4Usart.ComputeBrr(84000000u32, 115200u32) {
+
+		.Ok(v) => v
+		.Err(_) => 0u32
+	}
+
+	t.Equal(brr84 as I64, 0x02D9)
+
+	let brr100 = match Stm32f4Usart.ComputeBrr(100000000u32, 115200u32) {
+
+		.Ok(v) => v
+		.Err(_) => 0u32
+	}
+
+	t.Equal(brr100 as I64, 868)
+	t.Assert(match Stm32f4Usart.ComputeBrr(0u32, 115200u32) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.InvalidConfig
+	})
+
+	let usartRegs = AllocZeroRegs(8)
+	fixed (usartRegs) {
+		var u = Stm32f4Usart.FromBase(unsafe usartRegs.AsPtr() as USize).WithPollLimit(4u32)
+		t.Assert(IsOkUnit(u.Init(100000000u32, 115200u32)))
+		t.Equal(usartRegs[0x08 / 4] as I64, 868)
+		t.Equal(usartRegs[0x0C / 4] as I64, (STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE) as I64)
+
+		// TXE == 0 -> TryWriteByte returns false, WriteByte times out
+		t.Assert(match u.TryWriteByte(b'A') {
+			.Ok(sent) => !sent
+			.Err(_) => false
+		})
+		t.Assert(IsErrKind(u.WriteByte(b'A'), HalError.Timeout))
+
+		// TXE | TC set -> WriteByte & Flush succeed
+		usartRegs[0] = STM32F4_USART_SR_TXE | STM32F4_USART_SR_TC
+		t.Assert(IsOkUnit(u.WriteByte(b'A')))
+		t.Equal(usartRegs[1] as I64, 0x41)
+		t.Assert(IsOkUnit(u.Flush()))
+
+		// RXNE -> ReadByte returns byte; ORE -> Overrun
+		usartRegs[0] = 0u32
+		t.Assert(match u.TryReadByte() {
+			.Ok(opt) => match opt {
+				.None => true
+				.Some(_) => false
+			}
+			.Err(_) => false
+		})
+		usartRegs[0] = STM32F4_USART_SR_RXNE
+		usartRegs[1] = 0x5Au32
+		t.Equal(match u.ReadByte() {
+			.Ok(b) => b
+			.Err(_) => 0u8
+		} as I64, 0x5A)
+
+		usartRegs[0] = STM32F4_USART_SR_ORE
+		t.Assert(match u.ReadByte() {
+			.Ok(_) => false
+			.Err(e) => e == HalError.Overrun
+		})
+	}
+
+	// TIM2-TIM5 PWM calculation & register programming
+	let timing84 = match Stm32f4ComputePwmTiming(84000000u32, 1000u32) {
+		.Ok(v) => v
+		.Err(_) => Stm32f4PwmTiming{ psc: 0u32; arr: 0u32 }
+	}
+	t.Equal(timing84.psc as I64, 1)
+	t.Equal(timing84.arr as I64, 41999)
+
+	let timRegs = AllocZeroRegs(20)
+	fixed (timRegs) {
+		var pwm = Stm32f4PwmChannel.FromBase(unsafe timRegs.AsPtr() as USize, 2u8)
+		t.Assert(IsOkUnit(pwm.Configure(100000000u32, 20000u32)))
+		t.Equal(timRegs[0x28 / 4] as I64, 0)
+		t.Equal(timRegs[0x2C / 4] as I64, 4999)
+		t.Equal(pwm.MaxDuty() as I64, 4999)
+		t.Equal((timRegs[0x18 / 4] >> 8u32 & 0xFFu32) as I64, 0x68)
+		t.Equal(timRegs[0x14 / 4] as I64, 1)
+		t.Equal(timRegs[0x00 / 4] as I64, (STM32F4_TIM_CR1_ARPE | STM32F4_TIM_CR1_CEN) as I64)
+
+		t.Assert(IsOkUnit(pwm.Enable()))
+		t.Equal(timRegs[0x20 / 4] as I64, 0x10)
+		t.Assert(IsOkUnit(pwm.SetDuty(2500u32)))
+		t.Equal(timRegs[0x38 / 4] as I64, 2500)
+		t.Assert(IsOkUnit(pwm.SetDuty(9999u32)))
+		t.Equal(timRegs[0x38 / 4] as I64, 4999)
+		t.Assert(IsOkUnit(pwm.Disable()))
+		t.Equal(timRegs[0x20 / 4] as I64, 0)
+	}
+
+	// SysTick configuration
+	let stRegs = AllocZeroRegs(4)
+	fixed (stRegs) {
+		let st = Stm32f4SysTick.FromBase(unsafe stRegs.AsPtr() as USize, 100000000u32)
+		t.Assert(IsOkUnit(st.ConfigureHz(1000u32, true)))
+		t.Equal(stRegs[1] as I64, 99999)
+		t.Equal(stRegs[2] as I64, 0)
+		t.Equal(stRegs[0] as I64, (STM32F4_SYSTICK_CSR_ENABLE | STM32F4_SYSTICK_CSR_TICKINT | STM32F4_SYSTICK_CSR_CLKSOURCE) as I64)
+		t.Assert(!st.HasWrapped())
+		stRegs[0] = stRegs[0] | STM32F4_SYSTICK_CSR_COUNTFLAG
+		t.Assert(st.HasWrapped())
+		stRegs[2] = 0x1234u32
+		t.Equal(st.CurrentValue() as I64, 0x1234)
+		st.Disable()
+		t.Equal(stRegs[0] as I64, 0)
+	}
+}
+
+@Test
+fun TestEsp32c3Drivers(t: ^testing.Test) {
+	let gpioRegs = AllocZeroRegs(64)
+	let muxRegs = AllocZeroRegs(32)
+	fixed (gpioRegs, muxRegs) {
+		let gpioBase = unsafe gpioRegs.AsPtr() as USize
+		let muxBase = unsafe muxRegs.AsPtr() as USize
+
+		var led = Esp32c3Pin.FromBases(gpioBase, muxBase, 8u8)
+		t.Assert(IsOkUnit(led.Configure(.OutputPushPull)))
+		// IO_MUX_GPIO8 at offset 0x04 + 8*4 = 0x24 (word index 9)
+		t.Equal((muxRegs[9] >> ESP32C3_IO_MUX_MCU_SEL_SHIFT & 7u32) as I64, 1)
+		// ENABLE_W1TS at offset 0x24 (word index 9)
+		t.Equal(gpioRegs[0x24 / 4] as I64, (1u32 << 8u32) as I64)
+
+		t.Assert(IsOkUnit(led.SetHigh()))
+		t.Equal(gpioRegs[0x08 / 4] as I64, (1u32 << 8u32) as I64)
+		t.Assert(IsOkUnit(led.SetLow()))
+		t.Equal(gpioRegs[0x0C / 4] as I64, (1u32 << 8u32) as I64)
+
+		var btn = Esp32c3Pin.FromBases(gpioBase, muxBase, 9u8)
+		t.Assert(IsOkUnit(btn.Configure(.InputPullUp)))
+		t.Equal(gpioRegs[0x28 / 4] as I64, (1u32 << 9u32) as I64)
+		t.Assert(muxRegs[10] & (ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU) == ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU)
+
+		gpioRegs[0x3C / 4] = 1u32 << 9u32
+		t.Assert(match btn.ReadState() {
+			.Ok(s) => s == PinState.High
+			.Err(_) => false
+		})
+
+		var od = Esp32c3Pin.FromBases(gpioBase, muxBase, 10u8)
+		t.Assert(IsOkUnit(od.Configure(.OutputOpenDrain)))
+		t.Equal(gpioRegs[(0x74 + 10 * 4) / 4] as I64, ESP32C3_GPIO_PIN_PAD_DRIVER as I64)
+
+		var invalid = Esp32c3Pin.FromBases(gpioBase, muxBase, 22u8)
+		t.Assert(IsErrKind(invalid.Configure(.Input), HalError.InvalidPin))
+	}
+
+	// UART CLKDIV calculation & TX/RX registers
+	let clkDiv40 = match Esp32c3Uart.ComputeClkDiv(40000000u32, 115200u32) {
+		.Ok(v) => v
+		.Err(_) => 0u32
+	}
+	t.Equal(clkDiv40 as I64, 0x0040015B)
+
+	let clkDiv80 = match Esp32c3Uart.ComputeClkDiv(80000000u32, 115200u32) {
+
+		.Ok(v) => v
+		.Err(_) => 0u32
+	}
+
+	t.Equal(clkDiv80 as I64, 0x007002B6)
+
+	let uartRegs = AllocZeroRegs(36)
+	fixed (uartRegs) {
+		var u = Esp32c3Uart.FromBase(unsafe uartRegs.AsPtr() as USize).WithPollLimit(4u32)
+		t.Assert(IsOkUnit(u.Init(40000000u32, 115200u32)))
+		t.Equal(uartRegs[0x14 / 4] as I64, 0x0040015B)
+		t.Equal(uartRegs[0x20 / 4] as I64, ESP32C3_UART_CONF0_8N1 as I64)
+		t.Assert(uartRegs[0x7C / 4] & ESP32C3_UART_ID_REG_UPDATE != 0u32)
+
+		t.Assert(IsOkUnit(u.WriteByte(b'Z')))
+		t.Equal(uartRegs[0] as I64, 0x5A)
+		t.Assert(IsOkUnit(u.Flush()))
+
+		// Simulate full TX FIFO (count = 128)
+		uartRegs[0x1C / 4] = 128u32 << 16u32
+		t.Assert(match u.TryWriteByte(b'X') {
+			.Ok(sent) => !sent
+			.Err(_) => false
+		})
+		t.Assert(IsErrKind(u.Flush(), HalError.Timeout))
+
+		// Simulate RX FIFO with 1 byte
+		uartRegs[0x1C / 4] = 1u32
+		uartRegs[0] = 0x33u32
+		t.Equal(match u.ReadByte() {
+			.Ok(b) => b
+			.Err(_) => 0u8
+		} as I64, 0x33)
+	}
+
+	// TIMG0 54-bit Timer0 & Watchdog
+	let timgRegs = AllocZeroRegs(32)
+	fixed (timgRegs) {
+		let timg = Esp32c3Timg.FromBase(unsafe timgRegs.AsPtr() as USize)
+		t.Assert(IsErrKind(timg.ConfigureTimer0(1u16, true), HalError.InvalidConfig))
+		t.Assert(IsOkUnit(timg.ConfigureTimer0(80u16, true)))
+		t.Equal(timgRegs[0] as I64, (ESP32C3_TIMG_T0_INCREASE | ESP32C3_TIMG_T0_AUTORELOAD | 80u32 << 13u32) as I64)
+
+		timg.EnableTimer0()
+		t.Assert(timgRegs[0] & ESP32C3_TIMG_T0_EN != 0u32)
+		timgRegs[1] = 0x12345678u32
+		timgRegs[2] = 0x00000005u32
+		t.Equal(timg.ReadTimer0() as I64, 0x0000000512345678)
+		t.Equal(timgRegs[3] as I64, 1)
+
+		timg.SetAlarm0(0x00000001AABBCCDDu64)
+		t.Equal(timgRegs[0x10 / 4] as I64, 0xAABBCCDD)
+		t.Equal(timgRegs[0x14 / 4] as I64, 1)
+		t.Assert(timgRegs[0] & ESP32C3_TIMG_T0_ALARM_EN != 0u32)
+
+		timg.DisableTimer0()
+		t.Assert(timgRegs[0] & ESP32C3_TIMG_T0_EN == 0u32)
+
+		timgRegs[0x48 / 4] = ESP32C3_TIMG_WDT_EN
+		timg.DisableWatchdog()
+		t.Equal(timgRegs[0x48 / 4] as I64, 0)
+		t.Equal(timgRegs[0x64 / 4] as I64, 0)
+
+		timg.FeedWatchdog()
+		t.Equal(timgRegs[0x60 / 4] as I64, 1)
+		t.Equal(timgRegs[0x64 / 4] as I64, 0)
+	}
+}
+
+@Test
+fun TestRp2040Drivers(t: ^testing.Test) {
+	// RESETS controller
+	let resetRegs = AllocZeroRegs(4)
+	fixed (resetRegs) {
+		let resets = Rp2040Resets.FromBase(unsafe resetRegs.AsPtr() as USize)
+		let mask = RP2040_RESET_IO_BANK0 | RP2040_RESET_UART0
+		resets.AssertReset(mask)
+		t.Equal(resetRegs[0] as I64, mask as I64)
+		t.Assert(IsErrKind(resets.UnresetBlockWait(mask, 2u32), HalError.Timeout))
+		t.Equal(resetRegs[0] as I64, 0)
+		resetRegs[2] = mask
+		t.Assert(resets.IsResetDone(mask))
+		t.Assert(IsOkUnit(resets.UnresetBlockWait(mask, 2u32)))
+	}
+
+	// SIO + IO_BANK0 GPIO
+	let sioRegs = AllocZeroRegs(16)
+	let bankRegs = AllocZeroRegs(64)
+	fixed (sioRegs, bankRegs) {
+		let sioBase = unsafe sioRegs.AsPtr() as USize
+		let bankBase = unsafe bankRegs.AsPtr() as USize
+
+		var led = Rp2040Pin.FromBases(sioBase, bankBase, 25u8)
+		t.Assert(IsOkUnit(led.Configure(.OutputPushPull)))
+		// GPIO25_CTRL at offset 25*8 + 4 = 204 (word index 51)
+		t.Equal((bankRegs[51] & 0x1Fu32) as I64, RP2040_FUNC_SIO as I64)
+		t.Equal(sioRegs[0x24 / 4] as I64, (1u32 << 25u32) as I64)
+
+		t.Assert(IsOkUnit(led.SetHigh()))
+		t.Equal(sioRegs[0x14 / 4] as I64, (1u32 << 25u32) as I64)
+		t.Assert(IsOkUnit(led.SetLow()))
+		t.Equal(sioRegs[0x18 / 4] as I64, (1u32 << 25u32) as I64)
+		t.Assert(IsOkUnit(led.Toggle()))
+		t.Equal(sioRegs[0x1C / 4] as I64, (1u32 << 25u32) as I64)
+
+		var txPin = Rp2040Pin.FromBases(sioBase, bankBase, 0u8)
+		t.Assert(IsOkUnit(txPin.Configure(.Alternate(RP2040_FUNC_UART))))
+		t.Equal((bankRegs[1] & 0x1Fu32) as I64, RP2040_FUNC_UART as I64)
+
+		var inPin = Rp2040Pin.FromBases(sioBase, bankBase, 14u8)
+		t.Assert(IsOkUnit(inPin.Configure(.Input)))
+		t.Equal(sioRegs[0x28 / 4] as I64, (1u32 << 14u32) as I64)
+		sioRegs[0x04 / 4] = 1u32 << 14u32
+		t.Assert(match inPin.ReadState() {
+			.Ok(s) => s == PinState.High
+			.Err(_) => false
+		})
+
+		var badPin = Rp2040Pin.FromBases(sioBase, bankBase, 30u8)
+		t.Assert(IsErrKind(badPin.Configure(.Input), HalError.InvalidPin))
+	}
+
+	// PL011 UART0 IBRD/FBRD & TX/RX
+	let div125 = match Rp2040Uart.ComputeBaudDiv(125000000u32, 115200u32) {
+		.Ok(v) => v
+		.Err(_) => Rp2040BaudDiv{ ibrd: 0u32; fbrd: 0u32 }
+	}
+	t.Equal(div125.ibrd as I64, 67)
+	t.Equal(div125.fbrd as I64, 52)
+
+	let div48 = match Rp2040Uart.ComputeBaudDiv(48000000u32, 115200u32) {
+
+		.Ok(v) => v
+		.Err(_) => Rp2040BaudDiv{ ibrd: 0u32; fbrd: 0u32 }
+	}
+
+	t.Equal(div48.ibrd as I64, 26)
+	t.Equal(div48.fbrd as I64, 3)
+
+	let uartRegs = AllocZeroRegs(16)
+	fixed (uartRegs) {
+		var u = Rp2040Uart.FromBase(unsafe uartRegs.AsPtr() as USize).WithPollLimit(4u32)
+		t.Assert(IsOkUnit(u.Init(125000000u32, 115200u32)))
+		t.Equal(uartRegs[0x24 / 4] as I64, 67)
+		t.Equal(uartRegs[0x28 / 4] as I64, 52)
+		t.Equal(uartRegs[0x2C / 4] as I64, (RP2040_UART_LCR_H_WLEN_8 | RP2040_UART_LCR_H_FEN) as I64)
+		t.Equal(uartRegs[0x30 / 4] as I64, (RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE) as I64)
+
+		t.Assert(IsOkUnit(u.WriteByte(b'P')))
+		t.Equal(uartRegs[0] as I64, 0x50)
+		t.Assert(IsOkUnit(u.Flush()))
+
+		uartRegs[0x18 / 4] = RP2040_UART_FR_RXFE
+		t.Assert(match u.TryReadByte() {
+			.Ok(opt) => match opt {
+				.None => true
+				.Some(_) => false
+			}
+			.Err(_) => false
+		})
+
+		uartRegs[0x18 / 4] = 0u32
+		uartRegs[0] = 0x7Eu32
+		t.Equal(match u.ReadByte() {
+			.Ok(b) => b
+			.Err(_) => 0u8
+		} as I64, 0x7E)
+
+		uartRegs[0] = 0x7Eu32 | RP2040_UART_DR_OE
+		t.Assert(match u.ReadByte() {
+			.Ok(_) => false
+			.Err(e) => e == HalError.Overrun
+		})
+	}
+
+	// PWM slice 4 Channel A & B sharing CH4_CC
+	let pwmMap = Rp2040PwmChannel.ForPin(25u8)
+	t.Equal(pwmMap.slice as I64, 4)
+	t.Assert(pwmMap.isChannelB)
+
+	let pwmRegs = AllocZeroRegs(48)
+	fixed (pwmRegs) {
+		let pwmBase = unsafe pwmRegs.AsPtr() as USize
+		var chA = Rp2040PwmChannel.FromBase(pwmBase, 4u8, false)
+		var chB = Rp2040PwmChannel.FromBase(pwmBase, 4u8, true)
+		t.Assert(IsOkUnit(chA.ConfigureFreq(125000000u32, 1000u32)))
+		t.Assert(IsOkUnit(chB.Configure(2u8, 0u8, 62499u16)))
+		// Slice 4 offset = 4 * 0x14 = 0x50 (word index 20)
+		t.Equal(pwmRegs[0x54 / 4] as I64, 0x20)
+		t.Equal(pwmRegs[0x60 / 4] as I64, 62499)
+
+		t.Assert(IsOkUnit(chA.SetDuty(10000u32)))
+		t.Assert(IsOkUnit(chB.SetDuty(50000u32)))
+		t.Equal((pwmRegs[0x5C / 4] & 0xFFFFu32) as I64, 10000)
+		t.Equal((pwmRegs[0x5C / 4] >> 16u32 & 0xFFFFu32) as I64, 50000)
+
+		t.Assert(IsOkUnit(chB.Enable()))
+		t.Equal(pwmRegs[0x50 / 4] as I64, 1)
+		t.Assert(IsOkUnit(chB.Disable()))
+		t.Equal(pwmRegs[0x50 / 4] as I64, 0)
+	}
+}
+
+@Test
+fun TestBoardPresetsAndTraitPolymorphism(t: ^testing.Test) {
+	// Board preset hardware mapping checks
+	let bpLed = Stm32f4BlackPill.LedPin()
+	t.Equal(bpLed.base as I64, 0x40020800)
+	t.Equal(bpLed.pin as I64, 13)
+	t.Equal(Stm32f4BlackPill.Uart1().base as I64, 0x40011000)
+	t.Equal(Stm32f4BlackPill.Uart2().base as I64, 0x40004400)
+	t.Equal(Stm32f4BlackPill.Rcc().base as I64, 0x40023800)
+	t.Equal(Stm32f4BlackPill.SysTick().cpuClkHz as I64, 100000000)
+
+	let c3Led = Esp32c3SuperMini.LedPin()
+	t.Equal(c3Led.gpioBase as I64, 0x60004000)
+	t.Equal(c3Led.ioMuxBase as I64, 0x60009000)
+	t.Equal(c3Led.pin as I64, 8)
+	t.Equal(Esp32c3SuperMini.Uart0().base as I64, 0x60000000)
+	t.Equal(Esp32c3SuperMini.Timg0().base as I64, 0x6001F000)
+
+	let picoLed = RaspberryPiPico.LedPin()
+	t.Equal(picoLed.sioBase as I64, 0xD0000000)
+	t.Equal(picoLed.ioBank0Base as I64, 0x40014000)
+	t.Equal(picoLed.pin as I64, 25)
+	let picoPwm = RaspberryPiPico.LedPwm()
+	t.Equal(picoPwm.slice as I64, 4)
+	t.Assert(picoPwm.isChannelB)
+	t.Equal(RaspberryPiPico.Uart0().base as I64, 0x40034000)
+	t.Equal(RaspberryPiPico.Resets().base as I64, 0x4000C000)
+
+	// Portable generic helper polymorphism across all 3 MCU families
+	var delay = SpinDelay.FromClock(1000000u32, 4u32)
+
+	let stmGpio = AllocZeroRegs(16)
+	fixed (stmGpio) {
+		var pin = Stm32f4Pin.FromBase(unsafe stmGpio.AsPtr() as USize, 13u8)
+		t.Assert(IsOkUnit(PulseOutput(var pin, var delay, 1u32)))
+		t.Equal(stmGpio[0x18 / 4] as I64, (1u32 << 29u32) as I64)
+	}
+
+	let espUartRegs = AllocZeroRegs(36)
+	fixed (espUartRegs) {
+		var uart = Esp32c3Uart.FromBase(unsafe espUartRegs.AsPtr() as USize)
+		t.Assert(IsOkUnit(SerialWriteStr(var uart, "OK")))
+		t.Equal(espUartRegs[0] as I64, b'K' as I64)
+		t.Assert(IsOkUnit(SerialWriteSlice(var uart, b"\xAA\x55")))
+		t.Equal(espUartRegs[0] as I64, 0x55)
+		var stackPayload: Array[U8, 2] = [0x11u8, 0x22u8]
+		t.Assert(IsOkUnit(unsafe SerialWritePtr(var uart, stackPayload.AsPtr(), stackPayload.Len())))
+		t.Equal(espUartRegs[0] as I64, 0x22)
+	}
+
+	let rpPwmRegs = AllocZeroRegs(48)
+	fixed (rpPwmRegs) {
+		var pwm = Rp2040PwmChannel.FromBase(unsafe rpPwmRegs.AsPtr() as USize, 0u8, false)
+		t.Assert(IsOkUnit(pwm.Configure(1u8, 0u8, 1000u16)))
+		t.Assert(IsOkUnit(SetPwmPercent(var pwm, 25u32)))
+		t.Equal((rpPwmRegs[0x0C / 4] & 0xFFFFu32) as I64, 250)
+		t.Assert(IsErrKind(SetPwmPercent(var pwm, 101u32), HalError.InvalidConfig))
+	}
+
+	// SpiBus & I2cBus trait polymorphism
+	var spi = MockSpiBus{ xorMask: 0xFFu8; txCount: 0 }
+	let spiOut = match GenericSpiRoundTrip(var spi, 0xA5u8) {
+		.Ok(v) => v
+		.Err(_) => 0u8
+	}
+	t.Equal(spiOut as I64, 0x5A)
+	var spiBuf: Array[U8, 3] = [0x01u8, 0x02u8, 0x03u8]
+	t.Assert(IsOkUnit(unsafe spi.TransferInPlace(spiBuf.AsPtr(), 3)))
+	t.Equal(spiBuf[0] as I64, 0xFE)
+	t.Equal(spiBuf[2] as I64, 0xFC)
+	t.Equal(spi.txCount, 4)
+
+	var i2c = MockI2cBus{ validAddr: 0x3Cu8; lastReg: 0u8; regVal: 0x42u8 }
+	let probed = match GenericI2cProbeReg(var i2c, 0x3Cu8, 0x0Fu8) {
+		.Ok(v) => v
+		.Err(_) => 0u8
+	}
+	t.Equal(probed as I64, 0x42)
+	t.Equal(i2c.lastReg as I64, 0x0F)
+	t.Assert(match GenericI2cProbeReg(var i2c, 0x50u8, 0x0Fu8) {
+		.Ok(_) => false
+		.Err(e) => e == HalError.Nack
+	})
+}

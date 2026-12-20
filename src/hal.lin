@@ -1,0 +1,381 @@
+//! Portable zero-GC Hardware Abstraction Layer (HAL) traits, error types, and MMIO register helpers.
+@file:NoGC
+@file:Unsafe
+
+import core.arch
+import core.mmio
+
+pub enum PinState {
+	Low
+	High
+}
+
+def PinState {
+	/// Digital logic level for GPIO input and output pins.
+
+	/// Returns `true` when the pin level is `High`.
+	pub fun IsHigh(self) -> Bool {
+		match self {
+			.High => true
+			.Low => false
+		}
+	}
+
+	/// Returns `true` when the pin level is `Low`.
+
+	pub fun IsLow(self) -> Bool {
+		match self {
+			.Low => true
+			.High => false
+		}
+	}
+
+	/// Returns the inverted logic level (`Low` <-> `High`).
+
+	pub fun Invert(self) -> PinState {
+		match self {
+			.Low => .High
+			.High => .Low
+		}
+	}
+
+	/// Converts a boolean (`true` = `High`, `false` = `Low`) into `PinState`.
+
+	pub fun FromBool(high: Bool) -> PinState {
+		if high {
+			.High
+		} else {
+			.Low
+		}
+	}
+}
+
+pub enum PinMode {
+	Input
+	InputPullUp
+	InputPullDown
+	OutputPushPull
+	OutputOpenDrain
+	Alternate(U8)
+}
+
+def PinMode: Eq {
+	/// Portable GPIO pin configuration mode.
+
+	pub fun Eq(self, other: PinMode) -> Bool {
+		match self {
+			.Input => match other {
+				.Input => true
+				_ => false
+			}
+			.InputPullUp => match other {
+				.InputPullUp => true
+				_ => false
+			}
+			.InputPullDown => match other {
+				.InputPullDown => true
+				_ => false
+			}
+			.OutputPushPull => match other {
+				.OutputPushPull => true
+				_ => false
+			}
+			.OutputOpenDrain => match other {
+				.OutputOpenDrain => true
+				_ => false
+			}
+			.Alternate(a) => match other {
+				.Alternate(b) => a == b
+				_ => false
+			}
+		}
+	}
+}
+
+pub enum HalError {
+	Timeout
+	BusError
+	Nack
+	Overrun
+	InvalidConfig
+	InvalidPin
+}
+
+pub trait OutputPin {
+	/// Portable hardware abstraction layer error kinds.
+
+	/// Portable digital output pin trait.
+	fun SetHigh(var self) -> Result[Unit, HalError]
+	fun SetLow(var self) -> Result[Unit, HalError]
+	fun SetState(var self, state: PinState) -> Result[Unit, HalError]
+	fun Toggle(var self) -> Result[Unit, HalError]
+}
+
+pub trait InputPin {
+	/// Portable digital input pin trait.
+	fun ReadState(self) -> Result[PinState, HalError]
+	fun IsHigh(self) -> Result[Bool, HalError]
+	fun IsLow(self) -> Result[Bool, HalError]
+}
+
+pub trait SerialTx {
+	/// Portable serial UART transmitter trait.
+	fun WriteByte(var self, b: U8) -> Result[Unit, HalError]
+	fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError]
+	fun Flush(var self) -> Result[Unit, HalError]
+}
+
+pub trait SerialRx {
+	/// Portable serial UART receiver trait.
+	fun ReadByte(var self) -> Result[U8, HalError]
+	fun TryReadByte(var self) -> Result[?U8, HalError]
+}
+
+pub trait SpiBus {
+	/// Portable SPI bus controller trait (zero-GC, slice/pointer based).
+	fun TransferByte(var self, tx: U8) -> Result[U8, HalError]
+	fun WriteBytes(var self, data: Slice[U8]) -> Result[Unit, HalError]
+	fun TransferInPlace(var self, buf: *U8, len: I64) -> Result[Unit, HalError]
+}
+
+pub trait I2cBus {
+	/// Portable I2C bus controller trait (7-bit address, zero-GC).
+	fun Write(var self, addr: U8, data: Slice[U8]) -> Result[Unit, HalError]
+	fun Read(var self, addr: U8, buf: *U8, len: I64) -> Result[Unit, HalError]
+	fun WriteRead(var self, addr: U8, tx: Slice[U8], rxBuf: *U8, rxLen: I64) -> Result[Unit, HalError]
+}
+
+pub trait PwmChannel {
+	/// Portable PWM output channel trait.
+	fun Enable(var self) -> Result[Unit, HalError]
+	fun Disable(var self) -> Result[Unit, HalError]
+	fun MaxDuty(self) -> U32
+	fun SetDuty(var self, duty: U32) -> Result[Unit, HalError]
+}
+
+pub trait DelayUs {
+	/// Portable microsecond / millisecond busy-wait delay trait.
+	fun DelayUs(var self, us: U32)
+	fun DelayMs(var self, ms: U32)
+}
+
+/// Returns a 32-bit mask with bit `n` set (`1u32 << n`, or `0` if `n >= 32`).
+pub fun Bit(n: U32) -> U32 {
+	if n >= 32u32 { return 0u32 }
+	1u32 << n
+}
+
+/// Returns a 32-bit contiguous bitmask of `width` ones shifted left by `shift`.
+pub fun BitMask(shift: U32, width: U32) -> U32 {
+	if width == 0u32 || shift >= 32u32 { return 0u32 }
+	let baseMask: U32 = if width >= 32u32 { 0xFFFFFFFFu32 } else { (1u32 << width) - 1u32 }
+	baseMask << shift
+}
+
+pub struct Reg32 {
+	pub base: USize
+	pub offset: USize
+}
+
+def Reg32 {
+	/// Volatile 32-bit MMIO register descriptor wrapping `base + offset`.
+	/// Supports both real hardware physical addresses and host mock-memory buffers for unit tests.
+
+	/// Creates a `Reg32` at `base + offset`.
+	pub fun New(base: USize, offset: USize) -> Reg32 {
+		Reg32{ base: base; offset: offset }
+	}
+
+	/// Creates a `Reg32` at an absolute address (`offset = 0`).
+
+	pub fun At(addr: USize) -> Reg32 {
+		Reg32{ base: addr; offset: 0 }
+	}
+
+	/// Creates a `Reg32` from a host/mock `*U32` base pointer plus a byte `offset`.
+
+	pub fun FromPtr(base: *U32, offset: USize) -> Reg32 {
+		Reg32{ base: base as USize; offset: offset }
+	}
+
+	/// Returns the effective address (`base + offset`).
+
+	pub fun Addr(self) -> USize {
+		self.base + self.offset
+	}
+
+	/// Performs a volatile 32-bit read via `core.mmio.Reg32`.
+
+	pub fun Read(self) -> U32 {
+		mmio.Reg32.New(self.Addr()).Read()
+	}
+
+	/// Performs a volatile 32-bit write via `core.mmio.Reg32`.
+
+	pub fun Write(self, val: U32) {
+		mmio.Reg32.New(self.Addr()).Write(val)
+	}
+
+	/// Sets all bits present in `mask` (`reg |= mask`).
+
+	pub fun SetBits(self, mask: U32) {
+		mmio.Reg32.New(self.Addr()).SetBits(mask)
+	}
+
+	/// Clears all bits present in `mask` (`reg &= ~mask`).
+
+	pub fun ClearBits(self, mask: U32) {
+		mmio.Reg32.New(self.Addr()).ClearBits(mask)
+	}
+
+	/// Clears `clearMask` bits and sets `setMask` bits (`reg = (reg & ~clearMask) | setMask`).
+
+	pub fun ModifyBits(self, clearMask: U32, setMask: U32) {
+		mmio.Reg32.New(self.Addr()).Modify(clearMask, setMask)
+	}
+
+	/// Reads a bitfield of `width` bits starting at `shift`.
+
+	pub fun ReadField(self, shift: U32, width: U32) -> U32 {
+		mmio.Reg32.New(self.Addr()).ReadBits(shift, width)
+	}
+
+	/// Writes `val` into a bitfield of `width` bits starting at `shift`.
+
+	pub fun WriteField(self, shift: U32, width: U32, val: U32) {
+		mmio.Reg32.New(self.Addr()).WriteBits(shift, width, val)
+	}
+
+	/// Returns `true` if all bits in `mask` are currently set.
+
+	pub fun TestBits(self, mask: U32) -> Bool {
+		self.Read() & mask == mask
+	}
+
+	/// Returns `true` if any bit in `mask` is currently set.
+
+	pub fun AnyBits(self, mask: U32) -> Bool {
+		self.Read() & mask != 0u32
+	}
+
+	/// Spins until all bits in `mask` become set, or returns `HalError.Timeout` after `maxPolls`.
+
+	pub fun WaitBitsSet(self, mask: U32, maxPolls: U32) -> Result[Unit, HalError] {
+		var i: U32 = 0u32
+		for i <= maxPolls {
+			if self.TestBits(mask) { return .Ok(.()) }
+			if i == maxPolls { break }
+			arch.SpinHint()
+			i += 1u32
+		}
+		.Err(.Timeout)
+	}
+
+	/// Spins until all bits in `mask` become clear, or returns `HalError.Timeout` after `maxPolls`.
+
+	pub fun WaitBitsClear(self, mask: U32, maxPolls: U32) -> Result[Unit, HalError] {
+		var i: U32 = 0u32
+		for i <= maxPolls {
+			if !self.AnyBits(mask) { return .Ok(.()) }
+			if i == maxPolls { break }
+			arch.SpinHint()
+			i += 1u32
+		}
+		.Err(.Timeout)
+	}
+}
+
+pub struct SpinDelay {
+	pub cyclesPerUs: U32
+}
+
+def SpinDelay {
+	/// Simple CPU cycle-based busy-wait delay implementing `DelayUs`.
+
+	/// Creates a `SpinDelay` calibrated from `cpuHz` and approximate loop cycles per iteration.
+	pub fun FromClock(cpuHz: U32, loopCycles: U32) -> SpinDelay {
+		let div = if loopCycles == 0u32 { 4u32 } else { loopCycles }
+		let perUs = cpuHz / (1000000u32 * div)
+		SpinDelay{ cyclesPerUs: if perUs == 0u32 { 1u32 } else { perUs } }
+	}
+}
+
+def SpinDelay: DelayUs {
+	pub fun DelayUs(var self, us: U32) {
+		var u: U32 = 0u32
+		for u < us {
+			var c: U32 = 0u32
+			for c < self.cyclesPerUs {
+				arch.Nop()
+				c += 1u32
+			}
+			u += 1u32
+		}
+	}
+
+	pub fun DelayMs(var self, ms: U32) {
+		var m: U32 = 0u32
+		for m < ms {
+			self.DelayUs(1000u32)
+			m += 1u32
+		}
+	}
+}
+
+/// Writes every byte in `data` to any `SerialTx` implementation.
+pub fun SerialWriteSlice[T](var tx: T, data: Slice[U8]) -> Result[Unit, HalError] where T: SerialTx {
+	var i: I64 = 0
+	for i < data.Len() {
+		let b = data.Get(i) ?? 0u8
+		match tx.WriteByte(b) {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		i += 1
+	}
+	.Ok(.())
+}
+
+/// Writes `len` bytes from raw pointer `ptr` to any `SerialTx` implementation (zero-GC stack buffer friendly).
+pub unsafe fun SerialWritePtr[T](var tx: T, ptr: *U8, len: I64) -> Result[Unit, HalError] where T: SerialTx {
+	var i: I64 = 0
+	for i < len {
+		match tx.WriteByte(ptr[i]) {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		i += 1
+	}
+	.Ok(.())
+}
+
+/// Writes all UTF-8 bytes of `s` to any `SerialTx` implementation without heap allocation.
+pub fun SerialWriteStr[T](var tx: T, s: String) -> Result[Unit, HalError] where T: SerialTx {
+	var i: I64 = 0
+	for i < s.Len() {
+		match tx.WriteByte(s.ByteAt(i)) {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		i += 1
+	}
+	.Ok(.())
+}
+
+/// Emits a single high pulse on any `OutputPin` using any `DelayUs`.
+pub fun PulseOutput[P, D](var pin: P, var delay: D, highUs: U32) -> Result[Unit, HalError] where P: OutputPin, D: DelayUs {
+	match pin.SetHigh() {
+		.Ok(_) => {}
+		.Err(e) => return .Err(e)
+	}
+	delay.DelayUs(highUs)
+	pin.SetLow()
+}
+
+/// Sets duty cycle as a percentage (`0..=100`) on any `PwmChannel`.
+pub fun SetPwmPercent[P](var pwm: P, percent: U32) -> Result[Unit, HalError] where P: PwmChannel {
+	if percent > 100u32 { return .Err(.InvalidConfig) }
+	let maxDuty = pwm.MaxDuty() as U64
+	let duty = (maxDuty * percent as U64 / 100u64) as U32
+	pwm.SetDuty(duty)
+}

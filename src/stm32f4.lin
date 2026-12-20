@@ -1,0 +1,644 @@
+//! STM32F4 (ARM Cortex-M4) bare-metal peripheral drivers: RCC, GPIOA-GPIOH, USART1/2/6, TIM2-TIM5 PWM, and SysTick.
+//! Register maps follow STMicroelectronics RM0368 / RM0090 (STM32F401/F411/F407).
+@file:NoGC
+@file:Unsafe
+
+import core.arch
+
+pub const STM32F4_RCC_BASE: USize = 0x40023800
+pub const STM32F4_GPIOA_BASE: USize = 0x40020000
+pub const STM32F4_GPIO_STRIDE: USize = 0x400
+pub const STM32F4_USART1_BASE: USize = 0x40011000
+pub const STM32F4_USART2_BASE: USize = 0x40004400
+pub const STM32F4_USART6_BASE: USize = 0x40011400
+pub const STM32F4_TIM2_BASE: USize = 0x40000000
+pub const STM32F4_TIM3_BASE: USize = 0x40000400
+pub const STM32F4_TIM4_BASE: USize = 0x40000800
+pub const STM32F4_TIM5_BASE: USize = 0x40000C00
+pub const STM32F4_SYSTICK_BASE: USize = 0xE000E010
+pub const STM32F4_RCC_CR: USize = 0x00
+pub const STM32F4_RCC_PLLCFGR: USize = 0x04
+pub const STM32F4_RCC_CFGR: USize = 0x08
+pub const STM32F4_RCC_AHB1ENR: USize = 0x30
+pub const STM32F4_RCC_APB1ENR: USize = 0x40
+pub const STM32F4_RCC_APB2ENR: USize = 0x44
+pub const STM32F4_RCC_APB1_TIM2EN: U32 = 1u32 << 0u32
+pub const STM32F4_RCC_APB1_TIM3EN: U32 = 1u32 << 1u32
+pub const STM32F4_RCC_APB1_TIM4EN: U32 = 1u32 << 2u32
+pub const STM32F4_RCC_APB1_TIM5EN: U32 = 1u32 << 3u32
+pub const STM32F4_RCC_APB1_SPI2EN: U32 = 1u32 << 14u32
+pub const STM32F4_RCC_APB1_USART2EN: U32 = 1u32 << 17u32
+pub const STM32F4_RCC_APB1_I2C1EN: U32 = 1u32 << 21u32
+pub const STM32F4_RCC_APB2_USART1EN: U32 = 1u32 << 4u32
+pub const STM32F4_RCC_APB2_USART6EN: U32 = 1u32 << 5u32
+pub const STM32F4_RCC_APB2_SPI1EN: U32 = 1u32 << 12u32
+pub const STM32F4_GPIO_MODER: USize = 0x00
+pub const STM32F4_GPIO_OTYPER: USize = 0x04
+pub const STM32F4_GPIO_OSPEEDR: USize = 0x08
+pub const STM32F4_GPIO_PUPDR: USize = 0x0C
+pub const STM32F4_GPIO_IDR: USize = 0x10
+pub const STM32F4_GPIO_ODR: USize = 0x14
+pub const STM32F4_GPIO_BSRR: USize = 0x18
+pub const STM32F4_GPIO_AFRL: USize = 0x20
+pub const STM32F4_GPIO_AFRH: USize = 0x24
+pub const STM32F4_USART_SR: USize = 0x00
+pub const STM32F4_USART_DR: USize = 0x04
+pub const STM32F4_USART_BRR: USize = 0x08
+pub const STM32F4_USART_CR1: USize = 0x0C
+pub const STM32F4_USART_CR2: USize = 0x10
+pub const STM32F4_USART_CR3: USize = 0x14
+pub const STM32F4_USART_SR_ORE: U32 = 1u32 << 3u32
+pub const STM32F4_USART_SR_RXNE: U32 = 1u32 << 5u32
+pub const STM32F4_USART_SR_TC: U32 = 1u32 << 6u32
+pub const STM32F4_USART_SR_TXE: U32 = 1u32 << 7u32
+pub const STM32F4_USART_CR1_RE: U32 = 1u32 << 2u32
+pub const STM32F4_USART_CR1_TE: U32 = 1u32 << 3u32
+pub const STM32F4_USART_CR1_UE: U32 = 1u32 << 13u32
+pub const STM32F4_TIM_CR1: USize = 0x00
+pub const STM32F4_TIM_EGR: USize = 0x14
+pub const STM32F4_TIM_CCMR1: USize = 0x18
+pub const STM32F4_TIM_CCMR2: USize = 0x1C
+pub const STM32F4_TIM_CCER: USize = 0x20
+pub const STM32F4_TIM_CNT: USize = 0x24
+pub const STM32F4_TIM_PSC: USize = 0x28
+pub const STM32F4_TIM_ARR: USize = 0x2C
+pub const STM32F4_TIM_CCR1: USize = 0x34
+pub const STM32F4_TIM_CCR2: USize = 0x38
+pub const STM32F4_TIM_CCR3: USize = 0x3C
+pub const STM32F4_TIM_CCR4: USize = 0x40
+pub const STM32F4_TIM_CR1_CEN: U32 = 1u32 << 0u32
+pub const STM32F4_TIM_CR1_ARPE: U32 = 1u32 << 7u32
+pub const STM32F4_TIM_EGR_UG: U32 = 1u32 << 0u32
+pub const STM32F4_SYSTICK_CSR: USize = 0x00
+pub const STM32F4_SYSTICK_RVR: USize = 0x04
+pub const STM32F4_SYSTICK_CVR: USize = 0x08
+pub const STM32F4_SYSTICK_CALIB: USize = 0x0C
+pub const STM32F4_SYSTICK_CSR_ENABLE: U32 = 1u32 << 0u32
+pub const STM32F4_SYSTICK_CSR_TICKINT: U32 = 1u32 << 1u32
+pub const STM32F4_SYSTICK_CSR_CLKSOURCE: U32 = 1u32 << 2u32
+pub const STM32F4_SYSTICK_CSR_COUNTFLAG: U32 = 1u32 << 16u32
+pub const STM32F4_SYSTICK_MAX_RELOAD: U32 = 0x00FFFFFFu32
+
+pub enum Stm32f4Port {
+	PortA
+	PortB
+	PortC
+	PortD
+	PortE
+	PortF
+	PortG
+	PortH
+}
+
+def Stm32f4Port {
+	// --- STM32F4 Peripheral Base Addresses ---
+
+	// --- RCC Register Offsets ---
+
+	// --- GPIO Register Offsets ---
+
+	// --- USART Register Offsets & Flags ---
+
+	// --- TIM2-TIM5 Register Offsets & Flags ---
+
+	// --- SysTick Register Offsets & Flags ---
+
+	/// STM32F4 GPIO port bank (`GPIOA`..`GPIOH`).
+
+	/// Returns the 0-based port index (`0` = A .. `7` = H).
+	pub fun Index(self) -> U8 {
+		match self {
+			.PortA => 0u8
+			.PortB => 1u8
+			.PortC => 2u8
+			.PortD => 3u8
+			.PortE => 4u8
+			.PortF => 5u8
+			.PortG => 6u8
+			.PortH => 7u8
+		}
+	}
+
+	/// Returns the hardware base address (`0x40020000 + 0x400 * index`).
+
+	pub fun BaseAddr(self) -> USize {
+		STM32F4_GPIOA_BASE + self.Index() as USize * STM32F4_GPIO_STRIDE
+	}
+}
+
+pub struct Stm32f4Rcc {
+	pub base: USize
+}
+
+def Stm32f4Rcc {
+	/// STM32F4 Reset and Clock Control (`RCC`) register block.
+
+	pub fun New() -> Stm32f4Rcc {
+		Stm32f4Rcc{ base: STM32F4_RCC_BASE }
+	}
+
+	pub fun FromBase(base: USize) -> Stm32f4Rcc {
+		Stm32f4Rcc{ base: base }
+	}
+
+	pub fun Ahb1Enr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_RCC_AHB1ENR)
+	}
+
+	pub fun Apb1Enr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_RCC_APB1ENR)
+	}
+
+	pub fun Apb2Enr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_RCC_APB2ENR)
+	}
+
+	pub fun EnableGpioClock(self, port: Stm32f4Port) {
+		self.Ahb1Enr().SetBits(Bit(port.Index() as U32))
+	}
+
+	pub fun DisableGpioClock(self, port: Stm32f4Port) {
+		self.Ahb1Enr().ClearBits(Bit(port.Index() as U32))
+	}
+
+	pub fun IsGpioClockEnabled(self, port: Stm32f4Port) -> Bool {
+		self.Ahb1Enr().TestBits(Bit(port.Index() as U32))
+	}
+
+	pub fun EnableUsart1Clock(self) {
+		self.Apb2Enr().SetBits(STM32F4_RCC_APB2_USART1EN)
+	}
+
+	pub fun EnableUsart2Clock(self) {
+		self.Apb1Enr().SetBits(STM32F4_RCC_APB1_USART2EN)
+	}
+
+	pub fun EnableUsart6Clock(self) {
+		self.Apb2Enr().SetBits(STM32F4_RCC_APB2_USART6EN)
+	}
+
+	pub fun EnableSpi1Clock(self) {
+		self.Apb2Enr().SetBits(STM32F4_RCC_APB2_SPI1EN)
+	}
+
+	pub fun EnableI2c1Clock(self) {
+		self.Apb1Enr().SetBits(STM32F4_RCC_APB1_I2C1EN)
+	}
+
+	/// Enables clock for general-purpose timer `tim` (`2..=5`).
+
+	pub fun EnableTimClock(self, tim: U8) -> Result[Unit, HalError] {
+		if tim < 2u8 || tim > 5u8 { return .Err(.InvalidConfig) }
+		self.Apb1Enr().SetBits(Bit((tim - 2u8) as U32))
+		.Ok(.())
+	}
+}
+
+pub struct Stm32f4Pin {
+	pub base: USize
+	pub pin: U8
+}
+
+def Stm32f4Pin {
+	/// STM32F4 GPIO pin handle (supports real hardware port bases or mock host buffers).
+
+	/// Constructs a pin on a real STM32F4 GPIO port (`pin` in `0..=15`).
+	pub fun New(port: Stm32f4Port, pin: U8) -> Stm32f4Pin {
+		Stm32f4Pin{ base: port.BaseAddr(); pin: pin }
+	}
+
+	/// Constructs a pin backed by a custom or mock MMIO base address.
+
+	pub fun FromBase(base: USize, pin: U8) -> Stm32f4Pin {
+		Stm32f4Pin{ base: base; pin: pin }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.pin < 16u8
+	}
+
+	pub fun Moder(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_GPIO_MODER)
+	}
+
+	pub fun Otyper(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_GPIO_OTYPER)
+	}
+
+	pub fun Ospeedr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_GPIO_OSPEEDR)
+	}
+
+	pub fun Pupdr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_GPIO_PUPDR)
+	}
+
+	pub fun Idr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_GPIO_IDR)
+	}
+
+	pub fun Odr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_GPIO_ODR)
+	}
+
+	pub fun Bsrr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_GPIO_BSRR)
+	}
+
+	/// Configures output slew rate (`0`=Low, `1`=Medium, `2`=Fast, `3`=High).
+
+	pub fun SetSpeed(self, speed: U8) -> Result[Unit, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		if speed > 3u8 { return .Err(.InvalidConfig) }
+		self.Ospeedr().WriteField(self.pin as U32 * 2u32, 2u32, speed as U32)
+		.Ok(.())
+	}
+
+	/// Configures the 4-bit alternate function index (`0..=15`) in `AFRL` or `AFRH`.
+
+	pub fun SetAlternate(self, af: U8) -> Result[Unit, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		if af > 15u8 { return .Err(.InvalidConfig) }
+		if self.pin < 8u8 {
+			Reg32.New(self.base, STM32F4_GPIO_AFRL).WriteField(self.pin as U32 * 4u32, 4u32, af as U32)
+		} else {
+			Reg32.New(self.base, STM32F4_GPIO_AFRH).WriteField((self.pin - 8u8) as U32 * 4u32, 4u32, af as U32)
+		}
+		.Ok(.())
+	}
+
+	/// Configures `MODER`, `OTYPER`, `PUPDR`, and (for `.Alternate`) `AFRL`/`AFRH`.
+
+	pub fun Configure(self, mode: PinMode) -> Result[Unit, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		let shift2 = self.pin as U32 * 2u32
+		let bit1 = Bit(self.pin as U32)
+		match mode {
+			.Input => {
+				self.Moder().WriteField(shift2, 2u32, 0u32)
+				self.Pupdr().WriteField(shift2, 2u32, 0u32)
+			}
+			.InputPullUp => {
+				self.Moder().WriteField(shift2, 2u32, 0u32)
+				self.Pupdr().WriteField(shift2, 2u32, 1u32)
+			}
+			.InputPullDown => {
+				self.Moder().WriteField(shift2, 2u32, 0u32)
+				self.Pupdr().WriteField(shift2, 2u32, 2u32)
+			}
+			.OutputPushPull => {
+				self.Moder().WriteField(shift2, 2u32, 1u32)
+				self.Otyper().ClearBits(bit1)
+				self.Pupdr().WriteField(shift2, 2u32, 0u32)
+			}
+			.OutputOpenDrain => {
+				self.Moder().WriteField(shift2, 2u32, 1u32)
+				self.Otyper().SetBits(bit1)
+				self.Pupdr().WriteField(shift2, 2u32, 0u32)
+			}
+			.Alternate(af) => {
+				if af > 15u8 { return .Err(.InvalidConfig) }
+				match self.SetAlternate(af) {
+					.Ok(_) => {}
+					.Err(e) => return .Err(e)
+				}
+				self.Moder().WriteField(shift2, 2u32, 2u32)
+				self.Otyper().ClearBits(bit1)
+			}
+		}
+		.Ok(.())
+	}
+}
+
+def Stm32f4Pin: OutputPin {
+	pub fun SetHigh(var self) -> Result[Unit, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		self.Bsrr().Write(Bit(self.pin as U32))
+		.Ok(.())
+	}
+
+	pub fun SetLow(var self) -> Result[Unit, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		self.Bsrr().Write(Bit(self.pin as U32 + 16u32))
+		.Ok(.())
+	}
+
+	pub fun SetState(var self, state: PinState) -> Result[Unit, HalError] {
+		match state {
+			.High => self.SetHigh()
+			.Low => self.SetLow()
+		}
+	}
+
+	pub fun Toggle(var self) -> Result[Unit, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		if self.Odr().TestBits(Bit(self.pin as U32)) {
+			self.SetLow()
+		} else {
+			self.SetHigh()
+		}
+	}
+}
+
+def Stm32f4Pin: InputPin {
+	pub fun ReadState(self) -> Result[PinState, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		.Ok(PinState.FromBool(self.Idr().TestBits(Bit(self.pin as U32))))
+	}
+
+	pub fun IsHigh(self) -> Result[Bool, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		.Ok(self.Idr().TestBits(Bit(self.pin as U32)))
+	}
+
+	pub fun IsLow(self) -> Result[Bool, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		.Ok(!self.Idr().TestBits(Bit(self.pin as U32)))
+	}
+}
+
+pub struct Stm32f4Usart {
+	pub base: USize
+	pub pollLimit: U32
+}
+
+def Stm32f4Usart {
+	/// STM32F4 USART1 / USART2 / USART6 driver (16x oversampling, 8N1).
+
+	pub fun Usart1() -> Stm32f4Usart {
+		Stm32f4Usart{ base: STM32F4_USART1_BASE; pollLimit: 1000000u32 }
+	}
+
+	pub fun Usart2() -> Stm32f4Usart {
+		Stm32f4Usart{ base: STM32F4_USART2_BASE; pollLimit: 1000000u32 }
+	}
+
+	pub fun Usart6() -> Stm32f4Usart {
+		Stm32f4Usart{ base: STM32F4_USART6_BASE; pollLimit: 1000000u32 }
+	}
+
+	pub fun FromBase(base: USize) -> Stm32f4Usart {
+		Stm32f4Usart{ base: base; pollLimit: 1000000u32 }
+	}
+
+	pub fun WithPollLimit(self, limit: U32) -> Stm32f4Usart {
+		Stm32f4Usart{ base: self.base; pollLimit: limit }
+	}
+
+	pub fun Sr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_USART_SR)
+	}
+
+	pub fun Dr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_USART_DR)
+	}
+
+	pub fun Brr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_USART_BRR)
+	}
+
+	pub fun Cr1(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_USART_CR1)
+	}
+
+	/// Computes the 16-bit `USART_BRR` value for OVER8=0 (`round(pclkHz / baudRate)`).
+
+	pub fun ComputeBrr(pclkHz: U32, baudRate: U32) -> Result[U32, HalError] {
+		if pclkHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
+		let brr = (pclkHz as U64 + baudRate as U64 / 2u64) / baudRate as U64
+		if brr < 16u64 || brr > 0xFFFFu64 { return .Err(.InvalidConfig) }
+		.Ok(brr as U32)
+	}
+
+	/// Configures 8N1 baud rate in `BRR` and enables `UE | TE | RE` in `CR1`.
+
+	pub fun Init(self, pclkHz: U32, baudRate: U32) -> Result[Unit, HalError] {
+		let brr = match Stm32f4Usart.ComputeBrr(pclkHz, baudRate) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		self.Cr1().ClearBits(STM32F4_USART_CR1_UE)
+		self.Brr().Write(brr)
+		self.Cr1().Write(STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE)
+		.Ok(.())
+	}
+}
+
+def Stm32f4Usart: SerialTx {
+	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
+		if !self.Sr().TestBits(STM32F4_USART_SR_TXE) { return .Ok(false) }
+		self.Dr().Write(b as U32)
+		.Ok(true)
+	}
+
+	pub fun WriteByte(var self, b: U8) -> Result[Unit, HalError] {
+		match self.Sr().WaitBitsSet(STM32F4_USART_SR_TXE, self.pollLimit) {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		self.Dr().Write(b as U32)
+		.Ok(.())
+	}
+
+	pub fun Flush(var self) -> Result[Unit, HalError] {
+		self.Sr().WaitBitsSet(STM32F4_USART_SR_TC, self.pollLimit)
+	}
+}
+
+def Stm32f4Usart: SerialRx {
+	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
+		let sr = self.Sr().Read()
+		if sr & STM32F4_USART_SR_ORE != 0u32 { return .Err(.Overrun) }
+		if sr & STM32F4_USART_SR_RXNE == 0u32 { return .Ok(.None) }
+		.Ok(.Some((self.Dr().Read() & 0xFFu32) as U8))
+	}
+
+	pub fun ReadByte(var self) -> Result[U8, HalError] {
+		var i: U32 = 0u32
+		for i <= self.pollLimit {
+			let sr = self.Sr().Read()
+			if sr & STM32F4_USART_SR_ORE != 0u32 { return .Err(.Overrun) }
+			if sr & STM32F4_USART_SR_RXNE != 0u32 {
+				return .Ok((self.Dr().Read() & 0xFFu32) as U8)
+			}
+			if i == self.pollLimit { break }
+			arch.SpinHint()
+			i += 1u32
+		}
+		.Err(.Timeout)
+	}
+}
+
+pub struct Stm32f4PwmTiming {
+	pub psc: U32
+	pub arr: U32
+}
+
+/// Calculated STM32F4 timer prescaler (`PSC`) and auto-reload (`ARR`) values.
+
+/// Computes optimal 16-bit `PSC` and `ARR` for a target PWM frequency on TIM2-TIM5.
+pub fun Stm32f4ComputePwmTiming(timerClkHz: U32, pwmFreqHz: U32) -> Result[Stm32f4PwmTiming, HalError] {
+	if timerClkHz == 0u32 || pwmFreqHz == 0u32 { return .Err(.InvalidConfig) }
+	let totalTicks = timerClkHz as U64 / pwmFreqHz as U64
+	if totalTicks < 2u64 { return .Err(.InvalidConfig) }
+	let psc = (totalTicks - 1u64) / 65536u64
+	if psc > 65535u64 { return .Err(.InvalidConfig) }
+	let arr = totalTicks / (psc + 1u64) - 1u64
+	if arr == 0u64 || arr > 65535u64 { return .Err(.InvalidConfig) }
+	.Ok(Stm32f4PwmTiming{ psc: psc as U32; arr: arr as U32 })
+}
+
+pub struct Stm32f4PwmChannel {
+	pub base: USize
+	pub channel: U8
+	pub arr: U32
+}
+
+def Stm32f4PwmChannel {
+	/// STM32F4 TIM2-TIM5 PWM output channel (`channel` in `1..=4`).
+
+	pub fun Tim2(channel: U8) -> Stm32f4PwmChannel {
+		Stm32f4PwmChannel{ base: STM32F4_TIM2_BASE; channel: channel; arr: 0u32 }
+	}
+
+	pub fun Tim3(channel: U8) -> Stm32f4PwmChannel {
+		Stm32f4PwmChannel{ base: STM32F4_TIM3_BASE; channel: channel; arr: 0u32 }
+	}
+
+	pub fun Tim4(channel: U8) -> Stm32f4PwmChannel {
+		Stm32f4PwmChannel{ base: STM32F4_TIM4_BASE; channel: channel; arr: 0u32 }
+	}
+
+	pub fun Tim5(channel: U8) -> Stm32f4PwmChannel {
+		Stm32f4PwmChannel{ base: STM32F4_TIM5_BASE; channel: channel; arr: 0u32 }
+	}
+
+	pub fun FromBase(base: USize, channel: U8) -> Stm32f4PwmChannel {
+		Stm32f4PwmChannel{ base: base; channel: channel; arr: 0u32 }
+	}
+
+	fun IsValidChannel(self) -> Bool {
+		self.channel >= 1u8 && self.channel <= 4u8
+	}
+
+	fun CcrOffset(self) -> USize {
+		match self.channel {
+			1u8 => STM32F4_TIM_CCR1
+			2u8 => STM32F4_TIM_CCR2
+			3u8 => STM32F4_TIM_CCR3
+			_ => STM32F4_TIM_CCR4
+		}
+	}
+
+	/// Configures `PSC`, `ARR`, PWM Mode 1 (`OCxM = 0b110`, `OCxPE = 1`), updates shadows (`UG`), and starts the timer.
+
+	pub fun Configure(var self, timerClkHz: U32, pwmFreqHz: U32) -> Result[Unit, HalError] {
+		if !self.IsValidChannel() { return .Err(.InvalidConfig) }
+		let timing = match Stm32f4ComputePwmTiming(timerClkHz, pwmFreqHz) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		self.arr = timing.arr
+		Reg32.New(self.base, STM32F4_TIM_PSC).Write(timing.psc)
+		Reg32.New(self.base, STM32F4_TIM_ARR).Write(timing.arr)
+		let ccmrOff = if self.channel <= 2u8 { STM32F4_TIM_CCMR1 } else { STM32F4_TIM_CCMR2 }
+		let isHighHalf = self.channel == 2u8 || self.channel == 4u8
+		let shift: U32 = if isHighHalf { 8u32 } else { 0u32 }
+		// OCxM = 0b110 (PWM Mode 1) at bits [6:4], OCxPE = 1 at bit 3, CCxS = 00 at bits [1:0]
+		Reg32.New(self.base, ccmrOff).ModifyBits(0xFFu32 << shift, 0x68u32 << shift)
+		Reg32.New(self.base, STM32F4_TIM_EGR).Write(STM32F4_TIM_EGR_UG)
+		Reg32.New(self.base, STM32F4_TIM_CR1).SetBits(STM32F4_TIM_CR1_ARPE | STM32F4_TIM_CR1_CEN)
+		.Ok(.())
+	}
+}
+
+def Stm32f4PwmChannel: PwmChannel {
+	pub fun Enable(var self) -> Result[Unit, HalError] {
+		if !self.IsValidChannel() { return .Err(.InvalidConfig) }
+		let bit = Bit((self.channel - 1u8) as U32 * 4u32)
+		Reg32.New(self.base, STM32F4_TIM_CCER).SetBits(bit)
+		.Ok(.())
+	}
+
+	pub fun Disable(var self) -> Result[Unit, HalError] {
+		if !self.IsValidChannel() { return .Err(.InvalidConfig) }
+		let bit = Bit((self.channel - 1u8) as U32 * 4u32)
+		Reg32.New(self.base, STM32F4_TIM_CCER).ClearBits(bit)
+		.Ok(.())
+	}
+
+	pub fun MaxDuty(self) -> U32 {
+		self.arr
+	}
+
+	pub fun SetDuty(var self, duty: U32) -> Result[Unit, HalError] {
+		if !self.IsValidChannel() { return .Err(.InvalidConfig) }
+		let clamped = if self.arr > 0u32 && duty > self.arr { self.arr } else { duty }
+		Reg32.New(self.base, self.CcrOffset()).Write(clamped)
+		.Ok(.())
+	}
+}
+
+pub struct Stm32f4SysTick {
+	pub base: USize
+	pub cpuClkHz: U32
+}
+
+def Stm32f4SysTick {
+	/// ARM Cortex-M4 SysTick timer (`0xE000E010`).
+
+	pub fun New(cpuClkHz: U32) -> Stm32f4SysTick {
+		Stm32f4SysTick{ base: STM32F4_SYSTICK_BASE; cpuClkHz: cpuClkHz }
+	}
+
+	pub fun FromBase(base: USize, cpuClkHz: U32) -> Stm32f4SysTick {
+		Stm32f4SysTick{ base: base; cpuClkHz: cpuClkHz }
+	}
+
+	pub fun Csr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_SYSTICK_CSR)
+	}
+
+	pub fun Rvr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_SYSTICK_RVR)
+	}
+
+	pub fun Cvr(self) -> Reg32 {
+		Reg32.New(self.base, STM32F4_SYSTICK_CVR)
+	}
+
+	/// Configures raw 24-bit SysTick reload value (`1..=0x00FFFFFF`), resets counter, and enables processor-clock SysTick.
+
+	pub fun ConfigureReload(self, reload: U32, enableIrq: Bool) -> Result[Unit, HalError] {
+		if reload == 0u32 || reload > STM32F4_SYSTICK_MAX_RELOAD {
+			return .Err(.InvalidConfig)
+		}
+		self.Csr().Write(0u32)
+		self.Rvr().Write(reload)
+		self.Cvr().Write(0u32)
+		let irqBit = if enableIrq { STM32F4_SYSTICK_CSR_TICKINT } else { 0u32 }
+		self.Csr().Write(STM32F4_SYSTICK_CSR_ENABLE | STM32F4_SYSTICK_CSR_CLKSOURCE | irqBit)
+		.Ok(.())
+	}
+
+	/// Configures periodic SysTick interrupts or polling at `tickHz`.
+
+	pub fun ConfigureHz(self, tickHz: U32, enableIrq: Bool) -> Result[Unit, HalError] {
+		if self.cpuClkHz == 0u32 || tickHz == 0u32 { return .Err(.InvalidConfig) }
+		let ticks = self.cpuClkHz / tickHz
+		if ticks < 2u32 { return .Err(.InvalidConfig) }
+		self.ConfigureReload(ticks - 1u32, enableIrq)
+	}
+
+	pub fun HasWrapped(self) -> Bool {
+		self.Csr().TestBits(STM32F4_SYSTICK_CSR_COUNTFLAG)
+	}
+
+	pub fun CurrentValue(self) -> U32 {
+		self.Cvr().Read() & STM32F4_SYSTICK_MAX_RELOAD
+	}
+
+	pub fun Disable(self) {
+		self.Csr().Write(0u32)
+	}
+}
