@@ -657,6 +657,7 @@ fun TestBoardPresetsAndTraitPolymorphism(t: ^testing.Test) {
 	let picoLed = RaspberryPiPico.LedPin()
 	t.Equal(picoLed.sioBase as I64, 0xD0000000)
 	t.Equal(picoLed.ioBank0Base as I64, 0x40014000)
+	t.Equal(picoLed.padsBank0Base as I64, 0x4001C000)
 	t.Equal(picoLed.pin as I64, 25)
 	let picoPwm = RaspberryPiPico.LedPwm()
 	t.Equal(picoPwm.slice as I64, 4)
@@ -719,4 +720,87 @@ fun TestBoardPresetsAndTraitPolymorphism(t: ^testing.Test) {
 		.Ok(_) => false
 		.Err(e) => e == HalError.Nack
 	})
+}
+
+@Test
+fun TestP0Regressions(t: ^testing.Test) {
+	// MCU-1: SpinDelay.FromClock must not overflow U32 when loopCycles > 4294
+	let largeDiv = SpinDelay.FromClock(100000000u32, 5000u32)
+	t.Equal(largeDiv.cyclesPerUs as I64, 1)
+	let maxDiv = SpinDelay.FromClock(100000000u32, 0xFFFFFFFFu32)
+	t.Equal(maxDiv.cyclesPerUs as I64, 1)
+	let boundaryDiv = SpinDelay.FromClock(4294967295u32, 4295u32)
+	t.Equal(boundaryDiv.cyclesPerUs as I64, 1)
+	let zeroDiv = SpinDelay.FromClock(100000000u32, 0u32)
+	t.Equal(zeroDiv.cyclesPerUs as I64, 25)
+
+	// MCU-2: Rp2040Pin.Configure must program PADS_BANK0 pull-up / pull-down / input / output bits
+	let sioRegs = AllocZeroRegs(16)
+	let bankRegs = AllocZeroRegs(64)
+	let padsRegs = AllocZeroRegs(32)
+	fixed (sioRegs, bankRegs, padsRegs) {
+		let sioBase = unsafe sioRegs.AsPtr() as USize
+		let bankBase = unsafe bankRegs.AsPtr() as USize
+		let padsBase = unsafe padsRegs.AsPtr() as USize
+
+		// GPIO14 pad register is at offset 0x04 + 14*4 = 0x3C (word index 15)
+		padsRegs[15] = RP2040_PADS_GPIO_SCHMITT | RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PDE
+		var pin = Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 14u8)
+
+		t.Assert(IsOkUnit(pin.Configure(.InputPullUp)))
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE == 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_SCHMITT != 0u32)
+
+		t.Assert(IsOkUnit(pin.Configure(.InputPullDown)))
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE == 0u32)
+
+		t.Assert(IsOkUnit(pin.Configure(.Input)))
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
+		t.Assert(padsRegs[15] & (RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE) == 0u32)
+
+		t.Assert(IsOkUnit(pin.Configure(.OutputPushPull)))
+		t.Assert(padsRegs[15] & (RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE) == 0u32)
+
+		t.Assert(IsOkUnit(pin.SetPull(true, false)))
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE != 0u32)
+		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE == 0u32)
+
+		// Pin without padsBank0Base rejects SetPull cleanly
+		let noPadsPin = Rp2040Pin.FromBases(sioBase, bankBase, 14u8)
+		t.Assert(IsErrKind(noPadsPin.SetPull(true, false), HalError.InvalidConfig))
+	}
+
+	// MCU-3: Stm32f4Usart.Init preserves unrelated CR1 bits (e.g. RXNEIE) while enforcing 8N1/16x
+	let stmUsartRegs = AllocZeroRegs(8)
+	fixed (stmUsartRegs) {
+		stmUsartRegs[0x0C / 4] = STM32F4_USART_CR1_RXNEIE | STM32F4_USART_CR1_M | STM32F4_USART_CR1_PCE | STM32F4_USART_CR1_OVER8
+		let u = Stm32f4Usart.FromBase(unsafe stmUsartRegs.AsPtr() as USize)
+		t.Assert(IsOkUnit(u.Init(100000000u32, 115200u32)))
+		let cr1 = stmUsartRegs[0x0C / 4]
+		t.Assert(cr1 & STM32F4_USART_CR1_RXNEIE != 0u32)
+		t.Assert(cr1 & (STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE) == STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE)
+		t.Assert(cr1 & (STM32F4_USART_CR1_M | STM32F4_USART_CR1_PCE | STM32F4_USART_CR1_OVER8) == 0u32)
+	}
+
+	// MCU-3: Esp32c3Uart.Init preserves unrelated CONF0 bits (e.g. MEM_CLK_EN) while enforcing 8N1
+	let espUartRegs = AllocZeroRegs(36)
+	fixed (espUartRegs) {
+		espUartRegs[0x20 / 4] = ESP32C3_UART_CONF0_MEM_CLK_EN | 0x03u32
+		let u = Esp32c3Uart.FromBase(unsafe espUartRegs.AsPtr() as USize)
+		t.Assert(IsOkUnit(u.Init(40000000u32, 115200u32)))
+		t.Equal(espUartRegs[0x20 / 4] as I64, (ESP32C3_UART_CONF0_MEM_CLK_EN | ESP32C3_UART_CONF0_8N1) as I64)
+	}
+
+	// MCU-3: Rp2040Uart.Init preserves unrelated CR bits (e.g. LBE)
+	let rpUartRegs = AllocZeroRegs(16)
+	fixed (rpUartRegs) {
+		rpUartRegs[0x30 / 4] = RP2040_UART_CR_LBE
+		let u = Rp2040Uart.FromBase(unsafe rpUartRegs.AsPtr() as USize)
+		t.Assert(IsOkUnit(u.Init(125000000u32, 115200u32)))
+		t.Equal(rpUartRegs[0x30 / 4] as I64, (RP2040_UART_CR_LBE | RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE) as I64)
+	}
 }

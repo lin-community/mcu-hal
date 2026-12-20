@@ -8,6 +8,7 @@ import core.arch
 
 pub const RP2040_SIO_BASE: USize = 0xD0000000
 pub const RP2040_IO_BANK0_BASE: USize = 0x40014000
+pub const RP2040_PADS_BANK0_BASE: USize = 0x4001C000
 pub const RP2040_RESETS_BASE: USize = 0x4000C000
 pub const RP2040_UART0_BASE: USize = 0x40034000
 pub const RP2040_UART1_BASE: USize = 0x40038000
@@ -29,6 +30,13 @@ pub const RP2040_FUNC_I2C: U8 = 3u8
 pub const RP2040_FUNC_PWM: U8 = 4u8
 pub const RP2040_FUNC_SIO: U8 = 5u8
 pub const RP2040_FUNC_NULL: U8 = 31u8
+pub const RP2040_PADS_GPIO_BASE: USize = 0x004
+pub const RP2040_PADS_GPIO_SLEWFAST: U32 = 1u32 << 0u32
+pub const RP2040_PADS_GPIO_SCHMITT: U32 = 1u32 << 1u32
+pub const RP2040_PADS_GPIO_PDE: U32 = 1u32 << 2u32
+pub const RP2040_PADS_GPIO_PUE: U32 = 1u32 << 3u32
+pub const RP2040_PADS_GPIO_IE: U32 = 1u32 << 6u32
+pub const RP2040_PADS_GPIO_OD: U32 = 1u32 << 7u32
 pub const RP2040_RESETS_RESET: USize = 0x00
 pub const RP2040_RESETS_WDSEL: USize = 0x04
 pub const RP2040_RESETS_RESET_DONE: USize = 0x08
@@ -53,7 +61,9 @@ pub const RP2040_UART_FR_RXFE: U32 = 1u32 << 4u32
 pub const RP2040_UART_FR_TXFF: U32 = 1u32 << 5u32
 pub const RP2040_UART_LCR_H_FEN: U32 = 1u32 << 4u32
 pub const RP2040_UART_LCR_H_WLEN_8: U32 = 3u32 << 5u32
+pub const RP2040_UART_LCR_H_FRAME_MASK: U32 = 0x7Eu32
 pub const RP2040_UART_CR_UARTEN: U32 = 1u32 << 0u32
+pub const RP2040_UART_CR_LBE: U32 = 1u32 << 7u32
 pub const RP2040_UART_CR_TXE: U32 = 1u32 << 8u32
 pub const RP2040_UART_CR_RXE: U32 = 1u32 << 9u32
 pub const RP2040_PWM_SLICE_STRIDE: USize = 0x14
@@ -128,22 +138,51 @@ def Rp2040Resets {
 pub struct Rp2040Pin {
 	pub sioBase: USize
 	pub ioBank0Base: USize
+	pub padsBank0Base: USize
 	pub pin: U8
 }
 
 def Rp2040Pin {
-	/// RP2040 GPIO pin handle (`pin` in `0..=29`) backed by SIO and IO_BANK0 register blocks.
+	/// RP2040 GPIO pin handle (`pin` in `0..=29`) backed by SIO, IO_BANK0, and PADS_BANK0 register blocks.
 
 	pub fun New(pin: U8) -> Rp2040Pin {
 		Rp2040Pin{
 			sioBase: RP2040_SIO_BASE
 			ioBank0Base: RP2040_IO_BANK0_BASE
+			padsBank0Base: RP2040_PADS_BANK0_BASE
 			pin: pin
 		}
 	}
 
 	pub fun FromBases(sioBase: USize, ioBank0Base: USize, pin: U8) -> Rp2040Pin {
-		Rp2040Pin{ sioBase: sioBase; ioBank0Base: ioBank0Base; pin: pin }
+		Rp2040Pin{
+			sioBase: sioBase
+			ioBank0Base: ioBank0Base
+			padsBank0Base: 0
+			pin: pin
+		}
+	}
+
+	/// Constructs a pin backed by custom or mock SIO, IO_BANK0, and PADS_BANK0 register buffers.
+
+	pub fun FromAllBases(sioBase: USize, ioBank0Base: USize, padsBank0Base: USize, pin: U8) -> Rp2040Pin {
+		Rp2040Pin{
+			sioBase: sioBase
+			ioBank0Base: ioBank0Base
+			padsBank0Base: padsBank0Base
+			pin: pin
+		}
+	}
+
+	/// Returns a copy of this pin handle with a custom or mock `PADS_BANK0` base address.
+
+	pub fun WithPadsBase(self, padsBank0Base: USize) -> Rp2040Pin {
+		Rp2040Pin{
+			sioBase: self.sioBase
+			ioBank0Base: self.ioBank0Base
+			padsBank0Base: padsBank0Base
+			pin: self.pin
+		}
 	}
 
 	pub fun IsValid(self) -> Bool {
@@ -152,6 +191,12 @@ def Rp2040Pin {
 
 	pub fun CtrlReg(self) -> Reg32 {
 		Reg32.New(self.ioBank0Base, self.pin as USize * 8 + 4)
+	}
+
+	/// Returns the `PADS_BANK0: GPIOx` register descriptor (`0x004 + pin * 4`, RP2040 Datasheet Section 2.19.6.3).
+
+	pub fun PadCtrlReg(self) -> Reg32 {
+		Reg32.New(self.padsBank0Base, RP2040_PADS_GPIO_BASE + self.pin as USize * 4)
 	}
 
 	pub fun GpioIn(self) -> Reg32 {
@@ -187,16 +232,55 @@ def Rp2040Pin {
 		.Ok(.())
 	}
 
-	/// Configures IO_BANK0 function selection and SIO output enable (`GPIO_OE_SET`/`GPIO_OE_CLR`).
+	/// Programs `PADS_BANK0.GPIOx` pull-up (`PUE`) and pull-down (`PDE`) bits when `padsBank0Base != 0`.
+
+	pub fun SetPull(self, pullUp: Bool, pullDown: Bool) -> Result[Unit, HalError] {
+		if !self.IsValid() { return .Err(.InvalidPin) }
+		if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
+		var setMask: U32 = 0u32
+		if pullUp {
+			setMask = setMask | RP2040_PADS_GPIO_PUE
+		}
+		if pullDown {
+			setMask = setMask | RP2040_PADS_GPIO_PDE
+		}
+		self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, setMask)
+		.Ok(.())
+	}
+
+	/// Configures IO_BANK0 function selection, PADS_BANK0 pull/input/output enable (when `padsBank0Base != 0`), and SIO output enable.
 
 	pub fun Configure(self, mode: PinMode) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
 		let mask = Bit(self.pin as U32)
 		match mode {
-			.Input | .InputPullUp | .InputPullDown => {
+			.Input => {
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
+				}
+				if self.padsBank0Base != 0 {
+					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE)
+				}
+				self.GpioOeClr().Write(mask)
+			}
+			.InputPullUp => {
+				match self.SetFuncSel(RP2040_FUNC_SIO) {
+					.Ok(_) => {}
+					.Err(e) => return .Err(e)
+				}
+				if self.padsBank0Base != 0 {
+					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PUE)
+				}
+				self.GpioOeClr().Write(mask)
+			}
+			.InputPullDown => {
+				match self.SetFuncSel(RP2040_FUNC_SIO) {
+					.Ok(_) => {}
+					.Err(e) => return .Err(e)
+				}
+				if self.padsBank0Base != 0 {
+					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PDE)
 				}
 				self.GpioOeClr().Write(mask)
 			}
@@ -204,6 +288,9 @@ def Rp2040Pin {
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
+				}
+				if self.padsBank0Base != 0 {
+					self.PadCtrlReg().ClearBits(RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)
 				}
 				self.GpioOeSet().Write(mask)
 			}
@@ -332,18 +419,18 @@ def Rp2040Uart {
 		.Ok(Rp2040BaudDiv{ ibrd: ibrd as U32; fbrd: fbrd as U32 })
 	}
 
-	/// Disables UART, programs `IBRD`/`FBRD`, configures 8N1 + FIFO (`LCR_H`), and enables `UARTEN | TXE | RXE`.
+	/// Disables UART, programs `IBRD`/`FBRD`, configures 8N1 + FIFO (`LCR_H`), and enables `UARTEN | TXE | RXE` while preserving unrelated `CR` bits.
 
 	pub fun Init(self, clkPeriHz: U32, baudRate: U32) -> Result[Unit, HalError] {
 		let d = match Rp2040Uart.ComputeBaudDiv(clkPeriHz, baudRate) {
 			.Ok(v) => v
 			.Err(e) => return .Err(e)
 		}
-		self.Cr().Write(0u32)
+		self.Cr().ClearBits(RP2040_UART_CR_UARTEN)
 		self.Ibrd().Write(d.ibrd)
 		self.Fbrd().Write(d.fbrd)
-		self.LcrH().Write(RP2040_UART_LCR_H_WLEN_8 | RP2040_UART_LCR_H_FEN)
-		self.Cr().Write(RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE)
+		self.LcrH().ModifyBits(RP2040_UART_LCR_H_FRAME_MASK, RP2040_UART_LCR_H_WLEN_8 | RP2040_UART_LCR_H_FEN)
+		self.Cr().SetBits(RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE)
 		.Ok(.())
 	}
 }

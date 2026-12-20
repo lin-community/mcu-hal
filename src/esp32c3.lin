@@ -37,7 +37,9 @@ pub const ESP32C3_UART_CONF0: USize = 0x0020
 pub const ESP32C3_UART_CONF1: USize = 0x0024
 pub const ESP32C3_UART_ID: USize = 0x007C
 pub const ESP32C3_UART_FIFO_DEPTH: U32 = 128u32
+pub const ESP32C3_UART_CONF0_FRAME_MASK: U32 = 0x3Fu32
 pub const ESP32C3_UART_CONF0_8N1: U32 = 3u32 << 2u32 | 1u32 << 4u32
+pub const ESP32C3_UART_CONF0_MEM_CLK_EN: U32 = 1u32 << 28u32
 pub const ESP32C3_UART_ID_REG_UPDATE: U32 = 1u32 << 31u32
 pub const ESP32C3_TIMG_T0CONFIG: USize = 0x0000
 pub const ESP32C3_TIMG_T0LO: USize = 0x0004
@@ -294,7 +296,7 @@ def Esp32c3Uart {
 		self.Status().ReadField(16u32, 10u32)
 	}
 
-	/// Configures 8N1 framing and baud divider, then latches via `UART_ID.REG_UPDATE`.
+	/// Configures 8N1 framing and baud divider while preserving unrelated `CONF0` control bits, then latches via `UART_ID.REG_UPDATE`.
 
 	pub fun Init(self, sclkHz: U32, baudRate: U32) -> Result[Unit, HalError] {
 		let clkDiv = match Esp32c3Uart.ComputeClkDiv(sclkHz, baudRate) {
@@ -302,7 +304,7 @@ def Esp32c3Uart {
 			.Err(e) => return .Err(e)
 		}
 		self.ClkDiv().Write(clkDiv)
-		self.Conf0().Write(ESP32C3_UART_CONF0_8N1)
+		self.Conf0().ModifyBits(ESP32C3_UART_CONF0_FRAME_MASK, ESP32C3_UART_CONF0_8N1)
 		self.Id().SetBits(ESP32C3_UART_ID_REG_UPDATE)
 		.Ok(.())
 	}

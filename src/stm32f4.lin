@@ -53,7 +53,11 @@ pub const STM32F4_USART_SR_TC: U32 = 1u32 << 6u32
 pub const STM32F4_USART_SR_TXE: U32 = 1u32 << 7u32
 pub const STM32F4_USART_CR1_RE: U32 = 1u32 << 2u32
 pub const STM32F4_USART_CR1_TE: U32 = 1u32 << 3u32
+pub const STM32F4_USART_CR1_RXNEIE: U32 = 1u32 << 5u32
+pub const STM32F4_USART_CR1_PCE: U32 = 1u32 << 10u32
+pub const STM32F4_USART_CR1_M: U32 = 1u32 << 12u32
 pub const STM32F4_USART_CR1_UE: U32 = 1u32 << 13u32
+pub const STM32F4_USART_CR1_OVER8: U32 = 1u32 << 15u32
 pub const STM32F4_TIM_CR1: USize = 0x00
 pub const STM32F4_TIM_EGR: USize = 0x14
 pub const STM32F4_TIM_CCMR1: USize = 0x18
@@ -410,7 +414,7 @@ def Stm32f4Usart {
 		.Ok(brr as U32)
 	}
 
-	/// Configures 8N1 baud rate in `BRR` and enables `UE | TE | RE` in `CR1`.
+	/// Configures 8N1 baud rate in `BRR` and enables `UE | TE | RE` in `CR1` while preserving unrelated control bits.
 
 	pub fun Init(self, pclkHz: U32, baudRate: U32) -> Result[Unit, HalError] {
 		let brr = match Stm32f4Usart.ComputeBrr(pclkHz, baudRate) {
@@ -419,7 +423,9 @@ def Stm32f4Usart {
 		}
 		self.Cr1().ClearBits(STM32F4_USART_CR1_UE)
 		self.Brr().Write(brr)
-		self.Cr1().Write(STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE)
+		let clearMask = STM32F4_USART_CR1_OVER8 | STM32F4_USART_CR1_M | STM32F4_USART_CR1_PCE
+		let setMask = STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE
+		self.Cr1().ModifyBits(clearMask, setMask)
 		.Ok(.())
 	}
 }

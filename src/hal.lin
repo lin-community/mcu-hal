@@ -294,8 +294,9 @@ def SpinDelay {
 
 	/// Creates a `SpinDelay` calibrated from `cpuHz` and approximate loop cycles per iteration.
 	pub fun FromClock(cpuHz: U32, loopCycles: U32) -> SpinDelay {
-		let div = if loopCycles == 0u32 { 4u32 } else { loopCycles }
-		let perUs = cpuHz / (1000000u32 * div)
+		let div = if loopCycles == 0u32 { 4u64 } else { loopCycles as U64 }
+		let denom = 1000000u64 * div
+		let perUs = (cpuHz as U64 / denom) as U32
 		SpinDelay{ cyclesPerUs: if perUs == 0u32 { 1u32 } else { perUs } }
 	}
 }
