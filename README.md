@@ -44,7 +44,7 @@ entry = "src"
 bare = true
 
 [dependencies]
-hal = { pkg = "lin-community/mcu-hal", version = "0.1.0" }
+hal = { pkg = "lin-community/mcu-hal", version = "0.2.0" }
 ```
 
 ## Usage (Bare-Metal)
@@ -96,9 +96,17 @@ lin build --bare --target riscv32-none
 
 `UART_CONF0` at offset `0x20` follows the ESP32-C3 TRM Section 25.6 / ESP-IDF `soc/esp32c3/include/soc/uart_reg.h` layout: `PARITY` = bit 0, `PARITY_EN` = bit 1, `BIT_NUM[3:2]` (3 = 8 data bits), `STOP_BIT_NUM[5:4]` (1 = 1 stop bit), `TXD_BRK` = bit 8, and `IRDA_*` controls = bits `[16:9]`. Therefore 8N1 is `BIT_NUM = 3` (`0x0C`) OR `STOP_BIT_NUM = 1` (`0x10`) = `0x1C`, and `Init` updates only the frame mask `0x3F` so unrelated control bits such as `MEM_CLK_EN` (bit 28) or `LOOPBACK` (bit 14) are preserved. The register layout was cross-checked against ESP-IDF v4.4-v5.3 `uart_reg.h` and the v5.3 ESP32-C3 `uart_ll.h` / `uart_types.h` stop-bit encoding (`1` = 1 stop bit); hardware verification is still recommended before production use.
 
+## Safety & Breaking Changes (`0.2.0`)
+
+Starting in `0.2.0`, `mcu-hal` removes file-level `@file:Unsafe` and marks raw-address / raw-pointer operations as `pub unsafe fun` so callers must explicitly wrap them in `unsafe { ... }` blocks:
+
+- Volatile register accessors on `Reg32`, `RegDesc`, and `RegField` (`Read`, `Write`, `SetBits`, `ClearBits`, `ModifyBits`, `ReadField`, `WriteField`, `TestBits`, `AnyBits`, `WaitBitsSet`, `WaitBitsClear`).
+- Raw-pointer bus helpers: `SerialWritePtr`, `SpiBus.TransferInPlace`, `I2cBus.Read`, and `I2cBus.WriteRead`.
+- Arbitrary base-address peripheral constructors: `FromBase`, `FromBases`, `FromAllBases`, and `WithPadsBase` across `Stm32f4*`, `Esp32c3*`, and `Rp2040*` drivers (fixed hardware board presets in `src/boards.lin` remain safe to construct).
+
 ## Host Testing (Mock MMIO)
 
-Every peripheral driver exposes a `.FromBase(addr)` / `.FromBases(...)` constructor so registers can be mapped onto host memory buffers via `fixed (...)` and unit-tested without physical hardware:
+Every peripheral driver exposes an `unsafe` `.FromBase(addr)` / `.FromBases(...)` constructor so registers can be mapped onto host memory buffers via `fixed (...)` and unit-tested without physical hardware:
 
 ```bash
 lin fmt --check
