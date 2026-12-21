@@ -2,7 +2,6 @@
 //! SIO GPIO, IO_BANK0, RESETS, PL011 UART0/1, and PWM slices.
 //! Register maps follow Raspberry Pi RP2040 Datasheet.
 @file:NoGC
-@file:Unsafe
 
 import core.arch
 
@@ -85,7 +84,7 @@ pub const RP2040_UART_IBRD_MAX: U64 = 0xFFFFu64
 pub const RP2040_UART_FBRD_SCALE: U64 = 64u64
 
 pub struct Rp2040Resets {
-	pub base: USize
+	base: USize
 }
 
 def Rp2040Resets {
@@ -107,8 +106,12 @@ def Rp2040Resets {
 		Rp2040Resets{ base: RP2040_RESETS_BASE }
 	}
 
-	pub fun FromBase(base: USize) -> Rp2040Resets {
+	pub unsafe fun FromBase(base: USize) -> Rp2040Resets {
 		Rp2040Resets{ base: base }
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
 	}
 
 	pub fun ResetReg(self) -> Reg32 {
@@ -122,33 +125,41 @@ def Rp2040Resets {
 	/// Asserts reset on all subsystem bits present in `mask`.
 
 	pub fun AssertReset(self, mask: U32) {
-		self.ResetReg().SetBits(mask)
+		unsafe {
+			self.ResetReg().SetBits(mask)
+		}
 	}
 
 	/// Releases reset on all subsystem bits present in `mask`.
 
 	pub fun ReleaseReset(self, mask: U32) {
-		self.ResetReg().ClearBits(mask)
+		unsafe {
+			self.ResetReg().ClearBits(mask)
+		}
 	}
 
 	/// Returns `true` when all subsystems in `mask` report ready in `RESET_DONE`.
 
 	pub fun IsResetDone(self, mask: U32) -> Bool {
-		self.ResetDoneReg().TestBits(mask)
+		unsafe {
+			self.ResetDoneReg().TestBits(mask)
+		}
 	}
 
 	/// Releases reset on `mask` and polls `RESET_DONE` up to `maxPolls`.
 
 	pub fun UnresetBlockWait(self, mask: U32, maxPolls: U32) -> Result[Unit, HalError] {
 		self.ReleaseReset(mask)
-		self.ResetDoneReg().WaitBitsSet(mask, maxPolls)
+		unsafe {
+			self.ResetDoneReg().WaitBitsSet(mask, maxPolls)
+		}
 	}
 }
 
 pub struct Rp2040Pin {
-	pub sioBase: USize
-	pub ioBank0Base: USize
-	pub padsBank0Base: USize
+	sioBase: USize
+	ioBank0Base: USize
+	padsBank0Base: USize
 	pub pin: U8
 }
 
@@ -165,7 +176,7 @@ def Rp2040Pin {
 	}
 
 	/// Creates a pin backed by custom SIO and IO_BANK0 bases, defaulting PADS_BANK0 to its standard hardware base.
-	pub fun FromBases(sioBase: USize, ioBank0Base: USize, pin: U8) -> Rp2040Pin {
+	pub unsafe fun FromBases(sioBase: USize, ioBank0Base: USize, pin: U8) -> Rp2040Pin {
 		Rp2040Pin{
 			sioBase: sioBase
 			ioBank0Base: ioBank0Base
@@ -176,7 +187,7 @@ def Rp2040Pin {
 
 	/// Constructs a pin backed by custom or mock SIO, IO_BANK0, and PADS_BANK0 register buffers.
 
-	pub fun FromAllBases(sioBase: USize, ioBank0Base: USize, padsBank0Base: USize, pin: U8) -> Rp2040Pin {
+	pub unsafe fun FromAllBases(sioBase: USize, ioBank0Base: USize, padsBank0Base: USize, pin: U8) -> Rp2040Pin {
 		Rp2040Pin{
 			sioBase: sioBase
 			ioBank0Base: ioBank0Base
@@ -187,13 +198,25 @@ def Rp2040Pin {
 
 	/// Returns a copy of this pin handle with a custom or mock `PADS_BANK0` base address.
 
-	pub fun WithPadsBase(self, padsBank0Base: USize) -> Rp2040Pin {
+	pub unsafe fun WithPadsBase(self, padsBank0Base: USize) -> Rp2040Pin {
 		Rp2040Pin{
 			sioBase: self.sioBase
 			ioBank0Base: self.ioBank0Base
 			padsBank0Base: padsBank0Base
 			pin: self.pin
 		}
+	}
+
+	pub fun SioBase(self) -> USize {
+		self.sioBase
+	}
+
+	pub fun IoBank0Base(self) -> USize {
+		self.ioBank0Base
+	}
+
+	pub fun PadsBank0Base(self) -> USize {
+		self.padsBank0Base
 	}
 
 	pub fun IsValid(self) -> Bool {
@@ -239,7 +262,9 @@ def Rp2040Pin {
 	pub fun SetFuncSel(self, funcSel: U8) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
 		if funcSel > RP2040_IO_BANK0_MAX_FUNCSEL { return .Err(.InvalidConfig) }
-		self.CtrlReg().WriteField(0u32, RP2040_IO_BANK0_FUNCSEL_WIDTH, funcSel as U32)
+		unsafe {
+			self.CtrlReg().WriteField(0u32, RP2040_IO_BANK0_FUNCSEL_WIDTH, funcSel as U32)
+		}
 		.Ok(.())
 	}
 
@@ -255,7 +280,9 @@ def Rp2040Pin {
 		if pullDown {
 			setMask = setMask | RP2040_PADS_GPIO_PDE
 		}
-		self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, setMask)
+		unsafe {
+			self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, setMask)
+		}
 		.Ok(.())
 	}
 
@@ -272,8 +299,10 @@ def Rp2040Pin {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE)
-				self.GpioOeClr().Write(mask)
+				unsafe {
+					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE)
+					self.GpioOeClr().Write(mask)
+				}
 			}
 			.InputPullUp => {
 				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
@@ -281,8 +310,10 @@ def Rp2040Pin {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PUE)
-				self.GpioOeClr().Write(mask)
+				unsafe {
+					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PUE)
+					self.GpioOeClr().Write(mask)
+				}
 			}
 			.InputPullDown => {
 				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
@@ -290,8 +321,10 @@ def Rp2040Pin {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PDE)
-				self.GpioOeClr().Write(mask)
+				unsafe {
+					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PDE)
+					self.GpioOeClr().Write(mask)
+				}
 			}
 			.OutputPushPull | .OutputOpenDrain => {
 				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
@@ -299,8 +332,10 @@ def Rp2040Pin {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
-				self.PadCtrlReg().ClearBits(RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)
-				self.GpioOeSet().Write(mask)
+				unsafe {
+					self.PadCtrlReg().ClearBits(RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)
+					self.GpioOeSet().Write(mask)
+				}
 			}
 			.Alternate(funcSel) => {
 				match self.SetFuncSel(funcSel) {
@@ -316,13 +351,17 @@ def Rp2040Pin {
 def Rp2040Pin: OutputPin {
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		self.GpioOutSet().Write(Bit(self.pin as U32))
+		unsafe {
+			self.GpioOutSet().Write(Bit(self.pin as U32))
+		}
 		.Ok(.())
 	}
 
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		self.GpioOutClr().Write(Bit(self.pin as U32))
+		unsafe {
+			self.GpioOutClr().Write(Bit(self.pin as U32))
+		}
 		.Ok(.())
 	}
 
@@ -335,7 +374,9 @@ def Rp2040Pin: OutputPin {
 
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		self.GpioOutXor().Write(Bit(self.pin as U32))
+		unsafe {
+			self.GpioOutXor().Write(Bit(self.pin as U32))
+		}
 		.Ok(.())
 	}
 }
@@ -343,17 +384,19 @@ def Rp2040Pin: OutputPin {
 def Rp2040Pin: InputPin {
 	pub fun ReadState(self) -> Result[PinState, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		.Ok(PinState.FromBool(self.GpioIn().TestBits(Bit(self.pin as U32))))
+		let high = unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) }
+		.Ok(PinState.FromBool(high))
 	}
 
 	pub fun IsHigh(self) -> Result[Bool, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		.Ok(self.GpioIn().TestBits(Bit(self.pin as U32)))
+		.Ok(unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) })
 	}
 
 	pub fun IsLow(self) -> Result[Bool, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		.Ok(!self.GpioIn().TestBits(Bit(self.pin as U32)))
+		let high = unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) }
+		.Ok(!high)
 	}
 }
 
@@ -363,7 +406,7 @@ pub struct Rp2040BaudDiv {
 }
 
 pub struct Rp2040Uart {
-	pub base: USize
+	base: USize
 	pub pollLimit: U32
 }
 
@@ -380,8 +423,12 @@ def Rp2040Uart {
 		Rp2040Uart{ base: RP2040_UART1_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
-	pub fun FromBase(base: USize) -> Rp2040Uart {
+	pub unsafe fun FromBase(base: USize) -> Rp2040Uart {
 		Rp2040Uart{ base: base; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
 	}
 
 	pub fun WithPollLimit(self, limit: U32) -> Rp2040Uart {
@@ -486,44 +533,52 @@ def Rp2040Uart {
 			.Ok(v) => v
 			.Err(e) => return .Err(e)
 		}
-		Rp2040Uart.CrUartenField().Write(self.base, 0u32)
-		self.Ibrd().Write(d.ibrd)
-		self.Fbrd().Write(d.fbrd)
-		Rp2040Uart.LcrHParityField().Write(self.base, 0u32)
-		Rp2040Uart.LcrHWlenField().Write(self.base, 3u32)
-		Rp2040Uart.LcrHFenField().Write(self.base, 1u32)
-		Rp2040Uart.CrUartenField().Write(self.base, 1u32)
-		Rp2040Uart.CrTxeField().Write(self.base, 1u32)
-		Rp2040Uart.CrRxeField().Write(self.base, 1u32)
+		unsafe {
+			Rp2040Uart.CrUartenField().Write(self.base, 0u32)
+			self.Ibrd().Write(d.ibrd)
+			self.Fbrd().Write(d.fbrd)
+			Rp2040Uart.LcrHParityField().Write(self.base, 0u32)
+			Rp2040Uart.LcrHWlenField().Write(self.base, 3u32)
+			Rp2040Uart.LcrHFenField().Write(self.base, 1u32)
+			Rp2040Uart.CrUartenField().Write(self.base, 1u32)
+			Rp2040Uart.CrTxeField().Write(self.base, 1u32)
+			Rp2040Uart.CrRxeField().Write(self.base, 1u32)
+		}
 		.Ok(.())
 	}
 }
 
 def Rp2040Uart: SerialTx {
 	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
-		if self.Fr().TestBits(RP2040_UART_FR_TXFF) { return .Ok(false) }
-		self.Dr().Write(b as U32)
+		if unsafe { self.Fr().TestBits(RP2040_UART_FR_TXFF) } { return .Ok(false) }
+		unsafe {
+			self.Dr().Write(b as U32)
+		}
 		.Ok(true)
 	}
 
 	pub fun WriteByte(var self, b: U8) -> Result[Unit, HalError] {
-		match self.Fr().WaitBitsClear(RP2040_UART_FR_TXFF, self.pollLimit) {
+		match unsafe { self.Fr().WaitBitsClear(RP2040_UART_FR_TXFF, self.pollLimit) } {
 			.Ok(_) => {}
 			.Err(e) => return .Err(e)
 		}
-		self.Dr().Write(b as U32)
+		unsafe {
+			self.Dr().Write(b as U32)
+		}
 		.Ok(.())
 	}
 
 	pub fun Flush(var self) -> Result[Unit, HalError] {
-		self.Fr().WaitBitsClear(RP2040_UART_FR_BUSY, self.pollLimit)
+		unsafe {
+			self.Fr().WaitBitsClear(RP2040_UART_FR_BUSY, self.pollLimit)
+		}
 	}
 }
 
 def Rp2040Uart: SerialRx {
 	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
-		if self.Fr().TestBits(RP2040_UART_FR_RXFE) { return .Ok(.None) }
-		let dr = self.Dr().Read()
+		if unsafe { self.Fr().TestBits(RP2040_UART_FR_RXFE) } { return .Ok(.None) }
+		let dr = unsafe { self.Dr().Read() }
 		if dr & RP2040_UART_DR_OE != 0u32 { return .Err(.Overrun) }
 		.Ok(.Some((dr & 0xFFu32) as U8))
 	}
@@ -531,8 +586,8 @@ def Rp2040Uart: SerialRx {
 	pub fun ReadByte(var self) -> Result[U8, HalError] {
 		var i: U32 = 0u32
 		for i <= self.pollLimit {
-			if !self.Fr().TestBits(RP2040_UART_FR_RXFE) {
-				let dr = self.Dr().Read()
+			if !(unsafe { self.Fr().TestBits(RP2040_UART_FR_RXFE) }) {
+				let dr = unsafe { self.Dr().Read() }
 				if dr & RP2040_UART_DR_OE != 0u32 { return .Err(.Overrun) }
 				return .Ok((dr & 0xFFu32) as U8)
 			}
@@ -564,7 +619,7 @@ pub fun Rp2040ComputePwmTiming(sysClkHz: U32, pwmFreqHz: U32) -> Result[Rp2040Pw
 }
 
 pub struct Rp2040PwmChannel {
-	pub base: USize
+	base: USize
 	pub slice: U8
 	pub isChannelB: Bool
 	pub top: U16
@@ -593,13 +648,17 @@ def Rp2040PwmChannel {
 		}
 	}
 
-	pub fun FromBase(base: USize, slice: U8, isChannelB: Bool) -> Rp2040PwmChannel {
+	pub unsafe fun FromBase(base: USize, slice: U8, isChannelB: Bool) -> Rp2040PwmChannel {
 		Rp2040PwmChannel{
 			base: base
 			slice: slice
 			isChannelB: isChannelB
 			top: 0u16
 		}
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
 	}
 
 	fun SliceOffset(self) -> USize {
@@ -634,9 +693,11 @@ def Rp2040PwmChannel {
 		}
 		self.top = top
 		let divVal = divInt as U32 << RP2040_PWM_DIV_INT_SHIFT | divFrac as U32
-		self.Div().Write(divVal)
-		self.TopReg().Write(top as U32)
-		self.Ctr().Write(0u32)
+		unsafe {
+			self.Div().Write(divVal)
+			self.TopReg().Write(top as U32)
+			self.Ctr().Write(0u32)
+		}
 		.Ok(.())
 	}
 
@@ -655,13 +716,17 @@ def Rp2040PwmChannel {
 def Rp2040PwmChannel: PwmChannel {
 	pub fun Enable(var self) -> Result[Unit, HalError] {
 		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
-		self.Csr().SetBits(RP2040_PWM_CSR_EN)
+		unsafe {
+			self.Csr().SetBits(RP2040_PWM_CSR_EN)
+		}
 		.Ok(.())
 	}
 
 	pub fun Disable(var self) -> Result[Unit, HalError] {
 		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
-		self.Csr().ClearBits(RP2040_PWM_CSR_EN)
+		unsafe {
+			self.Csr().ClearBits(RP2040_PWM_CSR_EN)
+		}
 		.Ok(.())
 	}
 
@@ -674,7 +739,9 @@ def Rp2040PwmChannel: PwmChannel {
 		let maxVal = self.top as U32
 		let clamped = if maxVal > 0u32 && duty > maxVal { maxVal } else { duty }
 		let shift: U32 = if self.isChannelB { RP2040_PWM_CC_CHB_SHIFT } else { 0u32 }
-		self.Cc().WriteField(shift, 16u32, clamped & 0xFFFFu32)
+		unsafe {
+			self.Cc().WriteField(shift, 16u32, clamped & 0xFFFFu32)
+		}
 		.Ok(.())
 	}
 }

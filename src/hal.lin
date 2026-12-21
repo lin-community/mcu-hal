@@ -1,6 +1,5 @@
 //! Portable zero-GC Hardware Abstraction Layer (HAL) traits, error types, and MMIO register helpers.
 @file:NoGC
-@file:Unsafe
 
 import core.arch
 import core.mmio
@@ -153,14 +152,14 @@ pub trait SpiBus {
 	/// Portable SPI bus controller trait (zero-GC, slice/pointer based).
 	fun TransferByte(var self, tx: U8) -> Result[U8, HalError]
 	fun WriteBytes(var self, data: Slice[U8]) -> Result[Unit, HalError]
-	fun TransferInPlace(var self, buf: *U8, len: I64) -> Result[Unit, HalError]
+	unsafe fun TransferInPlace(var self, buf: *U8, len: I64) -> Result[Unit, HalError]
 }
 
 pub trait I2cBus {
 	/// Portable I2C bus controller trait (7-bit address, zero-GC).
 	fun Write(var self, addr: U8, data: Slice[U8]) -> Result[Unit, HalError]
-	fun Read(var self, addr: U8, buf: *U8, len: I64) -> Result[Unit, HalError]
-	fun WriteRead(var self, addr: U8, tx: Slice[U8], rxBuf: *U8, rxLen: I64) -> Result[Unit, HalError]
+	unsafe fun Read(var self, addr: U8, buf: *U8, len: I64) -> Result[Unit, HalError]
+	unsafe fun WriteRead(var self, addr: U8, tx: Slice[U8], rxBuf: *U8, rxLen: I64) -> Result[Unit, HalError]
 }
 
 pub trait PwmChannel {
@@ -224,82 +223,104 @@ def Reg32 {
 
 	/// Performs a volatile 32-bit read via `core.mmio.Reg32`.
 
-	pub fun Read(self) -> U32 {
-		mmio.Reg32.New(self.Addr()).Read()
+	pub unsafe fun Read(self) -> U32 {
+		unsafe {
+			mmio.Reg32.New(self.Addr()).Read()
+		}
 	}
 
 	/// Performs a volatile 32-bit write via `core.mmio.Reg32`.
 
-	pub fun Write(self, val: U32) {
-		mmio.Reg32.New(self.Addr()).Write(val)
+	pub unsafe fun Write(self, val: U32) {
+		unsafe {
+			mmio.Reg32.New(self.Addr()).Write(val)
+		}
 	}
 
 	/// Sets all bits present in `mask` (`reg |= mask`).
 
-	pub fun SetBits(self, mask: U32) {
-		mmio.Reg32.New(self.Addr()).SetBits(mask)
+	pub unsafe fun SetBits(self, mask: U32) {
+		unsafe {
+			mmio.Reg32.New(self.Addr()).SetBits(mask)
+		}
 	}
 
 	/// Clears all bits present in `mask` (`reg &= ~mask`).
 
-	pub fun ClearBits(self, mask: U32) {
-		mmio.Reg32.New(self.Addr()).ClearBits(mask)
+	pub unsafe fun ClearBits(self, mask: U32) {
+		unsafe {
+			mmio.Reg32.New(self.Addr()).ClearBits(mask)
+		}
 	}
 
 	/// Clears `clearMask` bits and sets `setMask` bits (`reg = (reg & ~clearMask) | setMask`).
 
-	pub fun ModifyBits(self, clearMask: U32, setMask: U32) {
-		mmio.Reg32.New(self.Addr()).Modify(clearMask, setMask)
+	pub unsafe fun ModifyBits(self, clearMask: U32, setMask: U32) {
+		unsafe {
+			mmio.Reg32.New(self.Addr()).Modify(clearMask, setMask)
+		}
 	}
 
 	/// Reads a bitfield of `width` bits starting at `shift`.
 
-	pub fun ReadField(self, shift: U32, width: U32) -> U32 {
-		mmio.Reg32.New(self.Addr()).ReadBits(shift, width)
+	pub unsafe fun ReadField(self, shift: U32, width: U32) -> U32 {
+		unsafe {
+			mmio.Reg32.New(self.Addr()).ReadBits(shift, width)
+		}
 	}
 
 	/// Writes `val` into a bitfield of `width` bits starting at `shift`.
 
-	pub fun WriteField(self, shift: U32, width: U32, val: U32) {
-		mmio.Reg32.New(self.Addr()).WriteBits(shift, width, val)
+	pub unsafe fun WriteField(self, shift: U32, width: U32, val: U32) {
+		unsafe {
+			mmio.Reg32.New(self.Addr()).WriteBits(shift, width, val)
+		}
 	}
 
 	/// Returns `true` if all bits in `mask` are currently set.
 
-	pub fun TestBits(self, mask: U32) -> Bool {
-		self.Read() & mask == mask
+	pub unsafe fun TestBits(self, mask: U32) -> Bool {
+		unsafe {
+			self.Read() & mask == mask
+		}
 	}
 
 	/// Returns `true` if any bit in `mask` is currently set.
 
-	pub fun AnyBits(self, mask: U32) -> Bool {
-		self.Read() & mask != 0u32
+	pub unsafe fun AnyBits(self, mask: U32) -> Bool {
+		unsafe {
+			self.Read() & mask != 0u32
+		}
 	}
 
 	/// Spins until all bits in `mask` become set, or returns `HalError.Timeout` after `maxPolls`.
 
-	pub fun WaitBitsSet(self, mask: U32, maxPolls: U32) -> Result[Unit, HalError] {
-		var i: U32 = 0u32
-		for i <= maxPolls {
-			if self.TestBits(mask) { return .Ok(.()) }
-			if i == maxPolls { break }
-			arch.SpinHint()
-			i += 1u32
+	pub unsafe fun WaitBitsSet(self, mask: U32, maxPolls: U32) -> Result[Unit, HalError] {
+		unsafe {
+			var i: U32 = 0u32
+			for i <= maxPolls {
+				if self.TestBits(mask) { return .Ok(.()) }
+				if i == maxPolls { break }
+				arch.SpinHint()
+				i += 1u32
+			}
+			.Err(.Timeout)
 		}
-		.Err(.Timeout)
 	}
 
 	/// Spins until all bits in `mask` become clear, or returns `HalError.Timeout` after `maxPolls`.
 
-	pub fun WaitBitsClear(self, mask: U32, maxPolls: U32) -> Result[Unit, HalError] {
-		var i: U32 = 0u32
-		for i <= maxPolls {
-			if !self.AnyBits(mask) { return .Ok(.()) }
-			if i == maxPolls { break }
-			arch.SpinHint()
-			i += 1u32
+	pub unsafe fun WaitBitsClear(self, mask: U32, maxPolls: U32) -> Result[Unit, HalError] {
+		unsafe {
+			var i: U32 = 0u32
+			for i <= maxPolls {
+				if !self.AnyBits(mask) { return .Ok(.()) }
+				if i == maxPolls { break }
+				arch.SpinHint()
+				i += 1u32
+			}
+			.Err(.Timeout)
 		}
-		.Err(.Timeout)
 	}
 }
 
@@ -318,24 +339,34 @@ def RegDesc {
 		Reg32.New(base, self.offset)
 	}
 
-	pub fun Read(self, base: USize) -> U32 {
-		self.At(base).Read()
+	pub unsafe fun Read(self, base: USize) -> U32 {
+		unsafe {
+			self.At(base).Read()
+		}
 	}
 
-	pub fun Write(self, base: USize, val: U32) {
-		self.At(base).Write(val)
+	pub unsafe fun Write(self, base: USize, val: U32) {
+		unsafe {
+			self.At(base).Write(val)
+		}
 	}
 
-	pub fun SetBits(self, base: USize, mask: U32) {
-		self.At(base).SetBits(mask)
+	pub unsafe fun SetBits(self, base: USize, mask: U32) {
+		unsafe {
+			self.At(base).SetBits(mask)
+		}
 	}
 
-	pub fun ClearBits(self, base: USize, mask: U32) {
-		self.At(base).ClearBits(mask)
+	pub unsafe fun ClearBits(self, base: USize, mask: U32) {
+		unsafe {
+			self.At(base).ClearBits(mask)
+		}
 	}
 
-	pub fun ModifyBits(self, base: USize, clearMask: U32, setMask: U32) {
-		self.At(base).ModifyBits(clearMask, setMask)
+	pub unsafe fun ModifyBits(self, base: USize, clearMask: U32, setMask: U32) {
+		unsafe {
+			self.At(base).ModifyBits(clearMask, setMask)
+		}
 	}
 }
 
@@ -356,12 +387,16 @@ def RegField {
 		BitMask(self.shift, self.width)
 	}
 
-	pub fun Read(self, base: USize) -> U32 {
-		Reg32.New(base, self.offset).ReadField(self.shift, self.width)
+	pub unsafe fun Read(self, base: USize) -> U32 {
+		unsafe {
+			Reg32.New(base, self.offset).ReadField(self.shift, self.width)
+		}
 	}
 
-	pub fun Write(self, base: USize, val: U32) {
-		Reg32.New(base, self.offset).WriteField(self.shift, self.width, val)
+	pub unsafe fun Write(self, base: USize, val: U32) {
+		unsafe {
+			Reg32.New(base, self.offset).WriteField(self.shift, self.width, val)
+		}
 	}
 }
 
@@ -421,7 +456,8 @@ pub fun SerialWriteSlice[T](var tx: T, data: Slice[U8]) -> Result[Unit, HalError
 pub unsafe fun SerialWritePtr[T](var tx: T, ptr: *U8, len: I64) -> Result[Unit, HalError] where T: SerialTx {
 	var i: I64 = 0
 	for i < len {
-		match tx.WriteByte(ptr[i]) {
+		let b = unsafe { ptr[i] }
+		match tx.WriteByte(b) {
 			.Ok(_) => {}
 			.Err(e) => return .Err(e)
 		}

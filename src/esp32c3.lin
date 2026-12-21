@@ -1,7 +1,6 @@
 //! ESP32-C3 (RISC-V 32IMC) bare-metal peripheral drivers: GPIO, IO_MUX, UART0/1, and TIMG0/1 Timer + Watchdog.
 //! Register maps follow Espressif ESP32-C3 Technical Reference Manual.
 @file:NoGC
-@file:Unsafe
 
 import core.arch
 
@@ -84,8 +83,8 @@ pub const ESP32C3_TIMG_WDT_WKEY: U32 = 0x50D83AA1u32
 pub const ESP32C3_TIMG_T0HI_MASK: U32 = 0x003FFFFFu32
 
 pub struct Esp32c3Pin {
-	pub gpioBase: USize
-	pub ioMuxBase: USize
+	gpioBase: USize
+	ioMuxBase: USize
 	pub pin: U8
 }
 
@@ -111,10 +110,18 @@ def Esp32c3Pin {
 		}
 	}
 
-	/// Constructs a pin backed by custom or mock host register buffers.
+	/// Constructs a pin backed by arbitrary custom or mock host register buffers.
 
-	pub fun FromBases(gpioBase: USize, ioMuxBase: USize, pin: U8) -> Esp32c3Pin {
+	pub unsafe fun FromBases(gpioBase: USize, ioMuxBase: USize, pin: U8) -> Esp32c3Pin {
 		Esp32c3Pin{ gpioBase: gpioBase; ioMuxBase: ioMuxBase; pin: pin }
+	}
+
+	pub fun GpioBase(self) -> USize {
+		self.gpioBase
+	}
+
+	pub fun IoMuxBase(self) -> USize {
+		self.ioMuxBase
 	}
 
 	pub fun IsValid(self) -> Bool {
@@ -165,35 +172,47 @@ def Esp32c3Pin {
 		let ioMux = self.IoMuxReg()
 		match mode {
 			.Input => {
-				ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
-				ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD, ESP32C3_IO_MUX_FUN_IE)
-				self.EnableW1tc().Write(mask)
+				unsafe {
+					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD, ESP32C3_IO_MUX_FUN_IE)
+					self.EnableW1tc().Write(mask)
+				}
 			}
 			.InputPullUp => {
-				ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
-				ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPD, ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU)
-				self.EnableW1tc().Write(mask)
+				unsafe {
+					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPD, ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU)
+					self.EnableW1tc().Write(mask)
+				}
 			}
 			.InputPullDown => {
-				ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
-				ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPU, ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPD)
-				self.EnableW1tc().Write(mask)
+				unsafe {
+					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPU, ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPD)
+					self.EnableW1tc().Write(mask)
+				}
 			}
 			.OutputPushPull => {
-				ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
-				ioMux.ClearBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD)
-				self.PinCfg().ClearBits(ESP32C3_GPIO_PIN_PAD_DRIVER)
-				self.EnableW1ts().Write(mask)
+				unsafe {
+					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.ClearBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD)
+					self.PinCfg().ClearBits(ESP32C3_GPIO_PIN_PAD_DRIVER)
+					self.EnableW1ts().Write(mask)
+				}
 			}
 			.OutputOpenDrain => {
-				ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
-				ioMux.ClearBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD)
-				self.PinCfg().SetBits(ESP32C3_GPIO_PIN_PAD_DRIVER)
-				self.EnableW1ts().Write(mask)
+				unsafe {
+					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.ClearBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD)
+					self.PinCfg().SetBits(ESP32C3_GPIO_PIN_PAD_DRIVER)
+					self.EnableW1ts().Write(mask)
+				}
 			}
 			.Alternate(funcSel) => {
 				if funcSel > ESP32C3_IO_MUX_MAX_FUNC { return .Err(.InvalidConfig) }
-				ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, funcSel as U32)
+				unsafe {
+					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, funcSel as U32)
+				}
 			}
 		}
 		.Ok(.())
@@ -203,13 +222,17 @@ def Esp32c3Pin {
 def Esp32c3Pin: OutputPin {
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		self.OutW1ts().Write(Bit(self.pin as U32))
+		unsafe {
+			self.OutW1ts().Write(Bit(self.pin as U32))
+		}
 		.Ok(.())
 	}
 
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		self.OutW1tc().Write(Bit(self.pin as U32))
+		unsafe {
+			self.OutW1tc().Write(Bit(self.pin as U32))
+		}
 		.Ok(.())
 	}
 
@@ -222,7 +245,8 @@ def Esp32c3Pin: OutputPin {
 
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		if self.Out().TestBits(Bit(self.pin as U32)) {
+		let isHigh = unsafe { self.Out().TestBits(Bit(self.pin as U32)) }
+		if isHigh {
 			self.SetLow()
 		} else {
 			self.SetHigh()
@@ -233,22 +257,23 @@ def Esp32c3Pin: OutputPin {
 def Esp32c3Pin: InputPin {
 	pub fun ReadState(self) -> Result[PinState, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		.Ok(PinState.FromBool(self.InReg().TestBits(Bit(self.pin as U32))))
+		let high = unsafe { self.InReg().TestBits(Bit(self.pin as U32)) }
+		.Ok(PinState.FromBool(high))
 	}
 
 	pub fun IsHigh(self) -> Result[Bool, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		.Ok(self.InReg().TestBits(Bit(self.pin as U32)))
+		.Ok(unsafe { self.InReg().TestBits(Bit(self.pin as U32)) })
 	}
 
 	pub fun IsLow(self) -> Result[Bool, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
-		.Ok(!self.InReg().TestBits(Bit(self.pin as U32)))
+		.Ok(!(unsafe { self.InReg().TestBits(Bit(self.pin as U32)) }))
 	}
 }
 
 pub struct Esp32c3Uart {
-	pub base: USize
+	base: USize
 	pub pollLimit: U32
 }
 
@@ -263,8 +288,12 @@ def Esp32c3Uart {
 		Esp32c3Uart{ base: ESP32C3_UART1_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
 	}
 
-	pub fun FromBase(base: USize) -> Esp32c3Uart {
+	pub unsafe fun FromBase(base: USize) -> Esp32c3Uart {
 		Esp32c3Uart{ base: base; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
 	}
 
 	pub fun WithPollLimit(self, limit: U32) -> Esp32c3Uart {
@@ -375,13 +404,17 @@ def Esp32c3Uart {
 	/// Returns the number of bytes currently waiting in the RX FIFO (`STATUS[9:0]`).
 
 	pub fun RxFifoCount(self) -> U32 {
-		self.Status().ReadField(ESP32C3_UART_STATUS_RXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
+		unsafe {
+			self.Status().ReadField(ESP32C3_UART_STATUS_RXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
+		}
 	}
 
 	/// Returns the number of bytes currently queued in the TX FIFO (`STATUS[25:16]`).
 
 	pub fun TxFifoCount(self) -> U32 {
-		self.Status().ReadField(ESP32C3_UART_STATUS_TXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
+		unsafe {
+			self.Status().ReadField(ESP32C3_UART_STATUS_TXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
+		}
 	}
 
 	/// Configures 8N1 framing (`UART_CONF0` frame fields) and baud divider while preserving unrelated `CONF0` control bits, then latches via `UART_ID.REG_UPDATE` (offset `0x80`, bit 31).
@@ -391,12 +424,14 @@ def Esp32c3Uart {
 			.Ok(v) => v
 			.Err(e) => return .Err(e)
 		}
-		self.ClkDiv().Write(clkDiv)
-		Esp32c3Uart.Conf0ParityField().Write(self.base, 0u32)
-		Esp32c3Uart.Conf0ParityEnField().Write(self.base, 0u32)
-		Esp32c3Uart.Conf0BitNumField().Write(self.base, 3u32)
-		Esp32c3Uart.Conf0StopBitField().Write(self.base, 1u32)
-		Esp32c3Uart.IdRegUpdateField().Write(self.base, 1u32)
+		unsafe {
+			self.ClkDiv().Write(clkDiv)
+			Esp32c3Uart.Conf0ParityField().Write(self.base, 0u32)
+			Esp32c3Uart.Conf0ParityEnField().Write(self.base, 0u32)
+			Esp32c3Uart.Conf0BitNumField().Write(self.base, 3u32)
+			Esp32c3Uart.Conf0StopBitField().Write(self.base, 1u32)
+			Esp32c3Uart.IdRegUpdateField().Write(self.base, 1u32)
+		}
 		.Ok(.())
 	}
 }
@@ -404,7 +439,9 @@ def Esp32c3Uart {
 def Esp32c3Uart: SerialTx {
 	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
 		if self.TxFifoCount() >= ESP32C3_UART_FIFO_DEPTH { return .Ok(false) }
-		self.Fifo().Write(b as U32)
+		unsafe {
+			self.Fifo().Write(b as U32)
+		}
 		.Ok(true)
 	}
 
@@ -412,7 +449,9 @@ def Esp32c3Uart: SerialTx {
 		var i: U32 = 0u32
 		for i <= self.pollLimit {
 			if self.TxFifoCount() < ESP32C3_UART_FIFO_DEPTH {
-				self.Fifo().Write(b as U32)
+				unsafe {
+					self.Fifo().Write(b as U32)
+				}
 				return .Ok(.())
 			}
 			if i == self.pollLimit { break }
@@ -437,14 +476,16 @@ def Esp32c3Uart: SerialTx {
 def Esp32c3Uart: SerialRx {
 	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
 		if self.RxFifoCount() == 0u32 { return .Ok(.None) }
-		.Ok(.Some((self.Fifo().Read() & 0xFFu32) as U8))
+		let raw = unsafe { self.Fifo().Read() }
+		.Ok(.Some((raw & 0xFFu32) as U8))
 	}
 
 	pub fun ReadByte(var self) -> Result[U8, HalError] {
 		var i: U32 = 0u32
 		for i <= self.pollLimit {
 			if self.RxFifoCount() > 0u32 {
-				return .Ok((self.Fifo().Read() & 0xFFu32) as U8)
+				let raw = unsafe { self.Fifo().Read() }
+				return .Ok((raw & 0xFFu32) as U8)
 			}
 			if i == self.pollLimit { break }
 			arch.SpinHint()
@@ -455,7 +496,7 @@ def Esp32c3Uart: SerialRx {
 }
 
 pub struct Esp32c3Timg {
-	pub base: USize
+	base: USize
 }
 
 def Esp32c3Timg {
@@ -469,8 +510,12 @@ def Esp32c3Timg {
 		Esp32c3Timg{ base: ESP32C3_TIMG1_BASE }
 	}
 
-	pub fun FromBase(base: USize) -> Esp32c3Timg {
+	pub unsafe fun FromBase(base: USize) -> Esp32c3Timg {
 		Esp32c3Timg{ base: base }
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
 	}
 
 	pub fun T0Config(self) -> Reg32 {
@@ -495,51 +540,65 @@ def Esp32c3Timg {
 		if divider == 1u16 { return .Err(.InvalidConfig) }
 		let arBit = if autoReload { ESP32C3_TIMG_T0_AUTORELOAD } else { 0u32 }
 		let cfg = ESP32C3_TIMG_T0_INCREASE | arBit | divider as U32 << ESP32C3_TIMG_T0_DIVIDER_SHIFT
-		self.T0Config().Write(cfg)
-		Reg32.New(self.base, ESP32C3_TIMG_T0LOADLO).Write(0u32)
-		Reg32.New(self.base, ESP32C3_TIMG_T0LOADHI).Write(0u32)
-		Reg32.New(self.base, ESP32C3_TIMG_T0LOAD).Write(1u32)
+		unsafe {
+			self.T0Config().Write(cfg)
+			Reg32.New(self.base, ESP32C3_TIMG_T0LOADLO).Write(0u32)
+			Reg32.New(self.base, ESP32C3_TIMG_T0LOADHI).Write(0u32)
+			Reg32.New(self.base, ESP32C3_TIMG_T0LOAD).Write(1u32)
+		}
 		.Ok(.())
 	}
 
 	pub fun EnableTimer0(self) {
-		self.T0Config().SetBits(ESP32C3_TIMG_T0_EN)
+		unsafe {
+			self.T0Config().SetBits(ESP32C3_TIMG_T0_EN)
+		}
 	}
 
 	pub fun DisableTimer0(self) {
-		self.T0Config().ClearBits(ESP32C3_TIMG_T0_EN)
+		unsafe {
+			self.T0Config().ClearBits(ESP32C3_TIMG_T0_EN)
+		}
 	}
 
 	/// Latches and reads the 54-bit Timer0 counter (`T0UPDATE` -> `T0LO` / `T0HI`, ESP32-C3 TRM Section 11.5).
 
 	pub fun ReadTimer0(self) -> U64 {
-		Reg32.New(self.base, ESP32C3_TIMG_T0UPDATE).Write(1u32)
-		let lo = Reg32.New(self.base, ESP32C3_TIMG_T0LO).Read() as U64
-		let hi = (Reg32.New(self.base, ESP32C3_TIMG_T0HI).Read() & ESP32C3_TIMG_T0HI_MASK) as U64
-		hi << 32u64 | lo
+		unsafe {
+			Reg32.New(self.base, ESP32C3_TIMG_T0UPDATE).Write(1u32)
+			let lo = Reg32.New(self.base, ESP32C3_TIMG_T0LO).Read() as U64
+			let hi = (Reg32.New(self.base, ESP32C3_TIMG_T0HI).Read() & ESP32C3_TIMG_T0HI_MASK) as U64
+			hi << 32u64 | lo
+		}
 	}
 
 	/// Programs the 54-bit Timer0 alarm threshold and enables `T0_ALARM_EN`.
 
 	pub fun SetAlarm0(self, value: U64) {
-		Reg32.New(self.base, ESP32C3_TIMG_T0ALARMLO).Write((value & 0xFFFFFFFFu64) as U32)
-		Reg32.New(self.base, ESP32C3_TIMG_T0ALARMHI).Write((value >> 32u64 & ESP32C3_TIMG_T0HI_MASK as U64) as U32)
-		self.T0Config().SetBits(ESP32C3_TIMG_T0_ALARM_EN)
+		unsafe {
+			Reg32.New(self.base, ESP32C3_TIMG_T0ALARMLO).Write((value & 0xFFFFFFFFu64) as U32)
+			Reg32.New(self.base, ESP32C3_TIMG_T0ALARMHI).Write((value >> 32u64 & ESP32C3_TIMG_T0HI_MASK as U64) as U32)
+			self.T0Config().SetBits(ESP32C3_TIMG_T0_ALARM_EN)
+		}
 	}
 
 	/// Unlocks write protection, disables the Main System Watchdog Timer (`WDT_EN = 0`), and re-locks protection.
 
 	pub fun DisableWatchdog(self) {
-		self.WdtProtect().Write(ESP32C3_TIMG_WDT_WKEY)
-		self.WdtConfig0().ClearBits(ESP32C3_TIMG_WDT_EN)
-		self.WdtProtect().Write(0u32)
+		unsafe {
+			self.WdtProtect().Write(ESP32C3_TIMG_WDT_WKEY)
+			self.WdtConfig0().ClearBits(ESP32C3_TIMG_WDT_EN)
+			self.WdtProtect().Write(0u32)
+		}
 	}
 
 	/// Unlocks write protection, feeds the watchdog (`WDTFEED`), and re-locks protection.
 
 	pub fun FeedWatchdog(self) {
-		self.WdtProtect().Write(ESP32C3_TIMG_WDT_WKEY)
-		self.WdtFeedReg().Write(1u32)
-		self.WdtProtect().Write(0u32)
+		unsafe {
+			self.WdtProtect().Write(ESP32C3_TIMG_WDT_WKEY)
+			self.WdtFeedReg().Write(1u32)
+			self.WdtProtect().Write(0u32)
+		}
 	}
 }
