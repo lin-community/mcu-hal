@@ -44,7 +44,7 @@ entry = "src"
 bare = true
 
 [dependencies]
-hal = { pkg = "lin-community/mcu-hal", version = "0.2.0" }
+hal = { pkg = "lin-community/mcu-hal", version = "0.2.2" }
 ```
 
 ## Usage (Bare-Metal)
