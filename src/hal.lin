@@ -225,7 +225,7 @@ def Reg32 {
 
 	pub unsafe fun Read(self) -> U32 {
 		unsafe {
-			mmio.Reg32.New(self.Addr()).Read()
+			mmio.Reg32.FromAddr(self.Addr()).Read()
 		}
 	}
 
@@ -233,7 +233,7 @@ def Reg32 {
 
 	pub unsafe fun Write(self, val: U32) {
 		unsafe {
-			mmio.Reg32.New(self.Addr()).Write(val)
+			mmio.Reg32.FromAddr(self.Addr()).Write(val)
 		}
 	}
 
@@ -241,7 +241,7 @@ def Reg32 {
 
 	pub unsafe fun SetBits(self, mask: U32) {
 		unsafe {
-			mmio.Reg32.New(self.Addr()).SetBits(mask)
+			mmio.Reg32.FromAddr(self.Addr()).SetBits(mask)
 		}
 	}
 
@@ -249,7 +249,7 @@ def Reg32 {
 
 	pub unsafe fun ClearBits(self, mask: U32) {
 		unsafe {
-			mmio.Reg32.New(self.Addr()).ClearBits(mask)
+			mmio.Reg32.FromAddr(self.Addr()).ClearBits(mask)
 		}
 	}
 
@@ -257,7 +257,7 @@ def Reg32 {
 
 	pub unsafe fun ModifyBits(self, clearMask: U32, setMask: U32) {
 		unsafe {
-			mmio.Reg32.New(self.Addr()).Modify(clearMask, setMask)
+			mmio.Reg32.FromAddr(self.Addr()).Modify(clearMask, setMask)
 		}
 	}
 
@@ -265,7 +265,7 @@ def Reg32 {
 
 	pub unsafe fun ReadField(self, shift: U32, width: U32) -> U32 {
 		unsafe {
-			mmio.Reg32.New(self.Addr()).ReadBits(shift, width)
+			mmio.Reg32.FromAddr(self.Addr()).ReadBits(shift, width)
 		}
 	}
 
@@ -273,7 +273,7 @@ def Reg32 {
 
 	pub unsafe fun WriteField(self, shift: U32, width: U32, val: U32) {
 		unsafe {
-			mmio.Reg32.New(self.Addr()).WriteBits(shift, width, val)
+			mmio.Reg32.FromAddr(self.Addr()).WriteBits(shift, width, val)
 		}
 	}
 
