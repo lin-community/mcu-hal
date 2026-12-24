@@ -1,0 +1,599 @@
+# Lin Programming Language — LLM Reference (lin 0.21.0)
+
+> Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
+
+## Syntax & Anti-Hallucination Quick Reference
+- **Declarations**: `fun Name(a: I64, b: String) -> I64 { ... }`, `let x = 1` (immutable), `var y = 2` (mutable), `const N = 10`. Visibility: `pub`, `internal`, or private by default. No `fn`, `mut`, `:=`, or mandatory semicolons.
+- **Methods & Traits**: `def Point { pub fun Len(self) -> F64 { ... }; pub fun Move(var self, dx: F64) { ... } }` and `def Point: ToString { ... }` (use `def`, NOT `impl`).
+- **Types & Generics**: `I8/I16/I32/I64/I128/ISize`, `U8/U16/U32/U64/U128/USize`, `F16/F32/F64`, `Bool`, `Char`, `String`, `Unit` (`F16`/`I128`/`U128` are non-FFI-safe across `@Extern`/`@Export`). Generics use brackets: `List[T]`, `Map[K, V]`, `Set[T]`, `?T` (`Option[T]`), `T ! E` (`Result[T, E]`), `^T` (heap ref), `*T` (unsafe raw ptr).
+- **Literals & Strings**: list `[1, 2]`, map `["k": 1]`, empty map `[:]`, struct `Point{ x: 1; y: 2 }` (separate inline fields with `;` or newlines, NOT `,`), byte literal `b'a'`, string interpolation `"hi ${name}"`, multiline indent-stripped `"""..."""` (content begins on next line), and raw strings `#"no "escape""#` / `#"""..."""#`.
+- **Control Flow**: `if cond { ... } else { ... }`, `if let .Some(v) = opt { ... }`, `for x in xs { ... }`, `for cond { ... }` (NO `while` keyword), `match v { .Ok(x) => x; .Err(e) => ... }`, `defer { ... }`.
+- **Error Handling**: `Result[T, E]` is written `T ! E` with `.Ok(v)` / `.Err(e)`. Propagate errors with prefix `try expr` (NOT postfix `?`). Coalesce `?T` with `opt ?? fallback`.
+- **Concurrency**: `let tk = spawn { ... }; tk.Join()`, `Channel[T].New(cap)` (`ch <- v`, `<-ch`), `Mutex[T].New(init)` (`.With[R]((st) => ...)` / `.Get()` / `.Set(v)`).
+- **Attributes & Testing**: `@Test fun TestFoo(t: ^testing.Test)`, `@Bench fun BenchFoo(b: ^testing.Bench)`, `@Derive(.Ord, .ToString)`, `@When(BuildTarget.OS == .Windows)`, `@file:When(...)`, `@Embed("file")`, `@Extern("sym", abi: "c")`.
+- **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
+
+## Module `src`
+Ready-to-use Board Support Presets for popular STM32F4, ESP32-C3, and RP2040 development boards.
+- `pub struct Stm32f4BlackPill {}`
+- `pub fun Stm32f4BlackPill.LedPin() -> Stm32f4Pin` — WeAct Black Pill (STM32F411CEU6) board pinout and clock presets.
+- `pub fun Stm32f4BlackPill.KeyPin() -> Stm32f4Pin`
+- `pub fun Stm32f4BlackPill.Uart1() -> Stm32f4Usart`
+- `pub fun Stm32f4BlackPill.Uart2() -> Stm32f4Usart`
+- `pub fun Stm32f4BlackPill.Rcc() -> Stm32f4Rcc`
+- `pub fun Stm32f4BlackPill.SysTick() -> Stm32f4SysTick`
+- `pub struct Esp32c3SuperMini {}`
+- `pub fun Esp32c3SuperMini.LedPin() -> Esp32c3Pin` — ESP32-C3 SuperMini board pinout and clock presets.
+- `pub fun Esp32c3SuperMini.BootPin() -> Esp32c3Pin`
+- `pub fun Esp32c3SuperMini.Uart0() -> Esp32c3Uart`
+- `pub fun Esp32c3SuperMini.Timg0() -> Esp32c3Timg`
+- `pub struct RaspberryPiPico {}`
+- `pub fun RaspberryPiPico.LedPin() -> Rp2040Pin` — Raspberry Pi Pico (RP2040) board pinout and clock presets.
+- `pub fun RaspberryPiPico.LedPwm() -> Rp2040PwmChannel`
+- `pub fun RaspberryPiPico.Uart0() -> Rp2040Uart`
+- `pub fun RaspberryPiPico.Resets() -> Rp2040Resets`
+- `pub const ESP32C3_UART0_BASE: USize`
+- `pub const ESP32C3_UART1_BASE: USize`
+- `pub const ESP32C3_GPIO_BASE: USize`
+- `pub const ESP32C3_IO_MUX_BASE: USize`
+- `pub const ESP32C3_TIMG0_BASE: USize`
+- `pub const ESP32C3_TIMG1_BASE: USize`
+- `pub const ESP32C3_MAX_GPIO: U8`
+- `pub const ESP32C3_GPIO_OUT: USize`
+- `pub const ESP32C3_GPIO_OUT_W1TS: USize`
+- `pub const ESP32C3_GPIO_OUT_W1TC: USize`
+- `pub const ESP32C3_GPIO_ENABLE: USize`
+- `pub const ESP32C3_GPIO_ENABLE_W1TS: USize`
+- `pub const ESP32C3_GPIO_ENABLE_W1TC: USize`
+- `pub const ESP32C3_GPIO_IN: USize`
+- `pub const ESP32C3_GPIO_PIN_BASE: USize`
+- `pub const ESP32C3_GPIO_FUNC_OUT_SEL_BASE: USize`
+- `pub const ESP32C3_GPIO_PIN_PAD_DRIVER: U32`
+- `pub const ESP32C3_GPIO_FUNC_OUT_SIMPLE_GPIO: U32`
+- `pub const ESP32C3_IO_MUX_GPIO_BASE: USize`
+- `pub const ESP32C3_IO_MUX_FUN_WPD: U32`
+- `pub const ESP32C3_IO_MUX_FUN_WPU: U32`
+- `pub const ESP32C3_IO_MUX_FUN_IE: U32`
+- `pub const ESP32C3_IO_MUX_MCU_SEL_SHIFT: U32`
+- `pub const ESP32C3_IO_MUX_MCU_SEL_WIDTH: U32`
+- `pub const ESP32C3_IO_MUX_MCU_SEL_GPIO: U32`
+- `pub const ESP32C3_IO_MUX_MAX_FUNC: U8`
+- `pub const ESP32C3_UART_FIFO: USize`
+- `pub const ESP32C3_UART_INT_RAW: USize`
+- `pub const ESP32C3_UART_CLKDIV: USize`
+- `pub const ESP32C3_UART_STATUS: USize`
+- `pub const ESP32C3_UART_CONF0: USize`
+- `pub const ESP32C3_UART_CONF1: USize`
+- `pub const ESP32C3_UART_DATE: USize`
+- `pub const ESP32C3_UART_ID: USize`
+- `pub const ESP32C3_UART_FIFO_DEPTH: U32`
+- `pub const ESP32C3_UART_CLKDIV_FRAG_SHIFT: U32`
+- `pub const ESP32C3_UART_CLKDIV_INT_MASK: U32`
+- `pub const ESP32C3_UART_CLKDIV_INT_MAX: U64`
+- `pub const ESP32C3_UART_STATUS_RXFIFO_SHIFT: U32`
+- `pub const ESP32C3_UART_STATUS_TXFIFO_SHIFT: U32`
+- `pub const ESP32C3_UART_STATUS_FIFO_WIDTH: U32`
+- `pub const ESP32C3_UART_CONF0_PARITY: U32`
+- `pub const ESP32C3_UART_CONF0_PARITY_EN: U32`
+- `pub const ESP32C3_UART_CONF0_BIT_NUM_SHIFT: U32`
+- `pub const ESP32C3_UART_CONF0_BIT_NUM_8: U32`
+- `pub const ESP32C3_UART_CONF0_STOP_BIT_SHIFT: U32`
+- `pub const ESP32C3_UART_CONF0_STOP_BIT_1: U32`
+- `pub const ESP32C3_UART_CONF0_FRAME_MASK: U32`
+- `pub const ESP32C3_UART_CONF0_8N1: U32`
+- `pub const ESP32C3_UART_CONF0_TXD_BRK: U32`
+- `pub const ESP32C3_UART_CONF0_IRDA_DPLX: U32`
+- `pub const ESP32C3_UART_CONF0_IRDA_TX_EN: U32`
+- `pub const ESP32C3_UART_CONF0_MEM_CLK_EN: U32`
+- `pub const ESP32C3_UART_ID_REG_UPDATE: U32`
+- `pub const ESP32C3_TIMG_T0CONFIG: USize`
+- `pub const ESP32C3_TIMG_T0LO: USize`
+- `pub const ESP32C3_TIMG_T0HI: USize`
+- `pub const ESP32C3_TIMG_T0UPDATE: USize`
+- `pub const ESP32C3_TIMG_T0ALARMLO: USize`
+- `pub const ESP32C3_TIMG_T0ALARMHI: USize`
+- `pub const ESP32C3_TIMG_T0LOADLO: USize`
+- `pub const ESP32C3_TIMG_T0LOADHI: USize`
+- `pub const ESP32C3_TIMG_T0LOAD: USize`
+- `pub const ESP32C3_TIMG_WDTCONFIG0: USize`
+- `pub const ESP32C3_TIMG_WDTFEED: USize`
+- `pub const ESP32C3_TIMG_WDTWPROTECT: USize`
+- `pub const ESP32C3_TIMG_T0_ALARM_EN: U32`
+- `pub const ESP32C3_TIMG_T0_DIVIDER_SHIFT: U32`
+- `pub const ESP32C3_TIMG_T0_AUTORELOAD: U32`
+- `pub const ESP32C3_TIMG_T0_INCREASE: U32`
+- `pub const ESP32C3_TIMG_T0_EN: U32`
+- `pub const ESP32C3_TIMG_WDT_EN: U32`
+- `pub const ESP32C3_TIMG_WDT_WKEY: U32`
+- `pub const ESP32C3_TIMG_T0HI_MASK: U32`
+- `pub struct Esp32c3Pin { pub pin: U8 /* private fields */ }`
+- `pub fun Esp32c3Pin.New(pin: U8) -> Esp32c3Pin` — ESP32-C3 GPIO pin handle (`pin` in `0..=21`) backed by GPIO + IO_MUX register banks.
+- `pub unsafe fun Esp32c3Pin.FromBases(gpioBase: USize, ioMuxBase: USize, pin: U8) -> Esp32c3Pin` — Constructs a pin backed by arbitrary custom or mock host register buffers.
+- `pub fun Esp32c3Pin.GpioBase(self) -> USize`
+- `pub fun Esp32c3Pin.IoMuxBase(self) -> USize`
+- `pub fun Esp32c3Pin.IsValid(self) -> Bool`
+- `pub fun Esp32c3Pin.Out(self) -> Reg32`
+- `pub fun Esp32c3Pin.OutW1ts(self) -> Reg32`
+- `pub fun Esp32c3Pin.OutW1tc(self) -> Reg32`
+- `pub fun Esp32c3Pin.Enable(self) -> Reg32`
+- `pub fun Esp32c3Pin.EnableW1ts(self) -> Reg32`
+- `pub fun Esp32c3Pin.EnableW1tc(self) -> Reg32`
+- `pub fun Esp32c3Pin.InReg(self) -> Reg32`
+- `pub fun Esp32c3Pin.PinCfg(self) -> Reg32`
+- `pub fun Esp32c3Pin.IoMuxReg(self) -> Reg32`
+- `pub fun Esp32c3Pin.Configure(self, mode: PinMode) -> Result[Unit,HalError]` — Configures IO_MUX function/pulls, GPIO output-enable (`ENABLE_W1TS`/`ENABLE_W1TC`), and open-drain driver bit.
+- `pub fun Esp32c3Pin.SetHigh(var self) -> Result[Unit,HalError]`
+- `pub fun Esp32c3Pin.SetLow(var self) -> Result[Unit,HalError]`
+- `pub fun Esp32c3Pin.SetState(var self, state: PinState) -> Result[Unit,HalError]`
+- `pub fun Esp32c3Pin.Toggle(var self) -> Result[Unit,HalError]`
+- `pub fun Esp32c3Pin.ReadState(self) -> Result[PinState,HalError]`
+- `pub fun Esp32c3Pin.IsHigh(self) -> Result[Bool,HalError]`
+- `pub fun Esp32c3Pin.IsLow(self) -> Result[Bool,HalError]`
+- `pub struct Esp32c3Uart { pub pollLimit: U32 /* private fields */ }`
+- `pub fun Esp32c3Uart.Uart0() -> Esp32c3Uart` — ESP32-C3 UART0 / UART1 controller.
+- `pub fun Esp32c3Uart.Uart1() -> Esp32c3Uart`
+- `pub unsafe fun Esp32c3Uart.FromBase(base: USize) -> Esp32c3Uart`
+- `pub fun Esp32c3Uart.Base(self) -> USize`
+- `pub fun Esp32c3Uart.WithPollLimit(self, limit: U32) -> Esp32c3Uart`
+- `pub fun Esp32c3Uart.FifoDesc() -> RegDesc` — Relative register descriptors for the UART register block (`FIFO`/`INT_RAW`/`CLKDIV`/`STATUS`/`CONF0`/`CONF1`/`DATE`/`ID`).
+- `pub fun Esp32c3Uart.IntRawDesc() -> RegDesc`
+- `pub fun Esp32c3Uart.ClkDivDesc() -> RegDesc`
+- `pub fun Esp32c3Uart.StatusDesc() -> RegDesc`
+- `pub fun Esp32c3Uart.Conf0Desc() -> RegDesc`
+- `pub fun Esp32c3Uart.Conf1Desc() -> RegDesc`
+- `pub fun Esp32c3Uart.DateDesc() -> RegDesc`
+- `pub fun Esp32c3Uart.IdDesc() -> RegDesc`
+- `pub fun Esp32c3Uart.ClkDivIntField() -> RegField` — `UART_CLKDIV`, `UART_CONF0` frame fields, and `UART_ID.REG_UPDATE` bitfield descriptors.
+- `pub fun Esp32c3Uart.ClkDivFragField() -> RegField`
+- `pub fun Esp32c3Uart.Conf0ParityField() -> RegField`
+- `pub fun Esp32c3Uart.Conf0ParityEnField() -> RegField`
+- `pub fun Esp32c3Uart.Conf0BitNumField() -> RegField`
+- `pub fun Esp32c3Uart.Conf0StopBitField() -> RegField`
+- `pub fun Esp32c3Uart.IdRegUpdateField() -> RegField`
+- `pub fun Esp32c3Uart.Fifo(self) -> Reg32`
+- `pub fun Esp32c3Uart.ClkDiv(self) -> Reg32`
+- `pub fun Esp32c3Uart.Status(self) -> Reg32`
+- `pub fun Esp32c3Uart.Conf0(self) -> Reg32`
+- `pub fun Esp32c3Uart.Id(self) -> Reg32`
+- `pub fun Esp32c3Uart.ComputeClkDiv(sclkHz: U32, baudRate: U32) -> Result[U32,HalError]` — Computes the packed `UART_CLKDIV_REG` value: `(frag << 20) | (intDiv & 0xFFF)` (ESP32-C3 TRM Section 25.6).
+- `pub fun Esp32c3Uart.RxFifoCount(self) -> U32` — Returns the number of bytes currently waiting in the RX FIFO (`STATUS[9:0]`).
+- `pub fun Esp32c3Uart.TxFifoCount(self) -> U32` — Returns the number of bytes currently queued in the TX FIFO (`STATUS[25:16]`).
+- `pub fun Esp32c3Uart.Init(self, sclkHz: U32, baudRate: U32) -> Result[Unit,HalError]` — Configures 8N1 framing (`UART_CONF0` frame fields) and baud divider while preserving unrelated `CONF0` control bits, then latches via `UART_ID.REG_UPDATE` (offset `0x80`, bit 31).
+- `pub fun Esp32c3Uart.TryWriteByte(var self, b: U8) -> Result[Bool,HalError]`
+- `pub fun Esp32c3Uart.WriteByte(var self, b: U8) -> Result[Unit,HalError]`
+- `pub fun Esp32c3Uart.Flush(var self) -> Result[Unit,HalError]`
+- `pub fun Esp32c3Uart.TryReadByte(var self) -> Result[Option[U8],HalError]`
+- `pub fun Esp32c3Uart.ReadByte(var self) -> Result[U8,HalError]`
+- `pub struct Esp32c3Timg { /* private fields */ }`
+- `pub fun Esp32c3Timg.Timg0() -> Esp32c3Timg` — ESP32-C3 Timer Group (`TIMG0` / `TIMG1`) 54-bit Timer0 and MWDT Watchdog driver.
+- `pub fun Esp32c3Timg.Timg1() -> Esp32c3Timg`
+- `pub unsafe fun Esp32c3Timg.FromBase(base: USize) -> Esp32c3Timg`
+- `pub fun Esp32c3Timg.Base(self) -> USize`
+- `pub fun Esp32c3Timg.T0Config(self) -> Reg32`
+- `pub fun Esp32c3Timg.WdtConfig0(self) -> Reg32`
+- `pub fun Esp32c3Timg.WdtFeedReg(self) -> Reg32`
+- `pub fun Esp32c3Timg.WdtProtect(self) -> Reg32`
+- `pub fun Esp32c3Timg.ConfigureTimer0(self, divider: U16, autoReload: Bool) -> Result[Unit,HalError]` — Configures Timer0 prescaler (`divider >= 2`, or `0` meaning `65536`), up-counting, and auto-reload.
+- `pub fun Esp32c3Timg.EnableTimer0(self)`
+- `pub fun Esp32c3Timg.DisableTimer0(self)`
+- `pub fun Esp32c3Timg.ReadTimer0(self) -> U64` — Latches and reads the 54-bit Timer0 counter (`T0UPDATE` -> `T0LO` / `T0HI`, ESP32-C3 TRM Section 11.5).
+- `pub fun Esp32c3Timg.SetAlarm0(self, value: U64)` — Programs the 54-bit Timer0 alarm threshold and enables `T0_ALARM_EN`.
+- `pub fun Esp32c3Timg.DisableWatchdog(self)` — Unlocks write protection, disables the Main System Watchdog Timer (`WDT_EN = 0`), and re-locks protection.
+- `pub fun Esp32c3Timg.FeedWatchdog(self)` — Unlocks write protection, feeds the watchdog (`WDTFEED`), and re-locks protection.
+- `pub enum PinState { Low High }`
+- `pub fun PinState.IsHigh(self) -> Bool` — Digital logic level for GPIO input and output pins.
+- `pub fun PinState.IsLow(self) -> Bool` — Returns `true` when the pin level is `Low`.
+- `pub fun PinState.Invert(self) -> PinState` — Returns the inverted logic level (`Low` <-> `High`).
+- `pub fun PinState.FromBool(high: Bool) -> PinState` — Converts a boolean (`true` = `High`, `false` = `Low`) into `PinState`.
+- `pub enum PinMode { Input InputPullUp InputPullDown OutputPushPull OutputOpenDrain Alternate(U8) }`
+- `pub fun PinMode.Eq(self, other: PinMode) -> Bool` — Portable GPIO pin configuration mode.
+- `pub enum HalError { Timeout BusError Nack Overrun InvalidConfig InvalidPin }`
+- `pub fun HalError.Name(self) -> String` — Returns a static diagnostic name for this `HalError` without heap allocation.
+- `pub const HAL_DEFAULT_POLL_LIMIT: U32`
+- `pub trait OutputPin { fun SetHigh(var self) -> Result[Unit,HalError] fun SetLow(var self) -> Result[Unit,HalError] fun SetState(var self, state: PinState) -> Result[Unit,HalError] fun Toggle(var self) -> Result[Unit,HalError] }`
+- `pub trait InputPin { fun ReadState(self) -> Result[PinState,HalError] fun IsHigh(self) -> Result[Bool,HalError] fun IsLow(self) -> Result[Bool,HalError] }`
+- `pub trait SerialTx { fun WriteByte(var self, b: U8) -> Result[Unit,HalError] fun TryWriteByte(var self, b: U8) -> Result[Bool,HalError] fun Flush(var self) -> Result[Unit,HalError] }`
+- `pub trait SerialRx { fun ReadByte(var self) -> Result[U8,HalError] fun TryReadByte(var self) -> Result[Option[U8],HalError] }`
+- `pub trait SpiBus { fun TransferByte(var self, tx: U8) -> Result[U8,HalError] fun WriteBytes(var self, data: Slice[U8]) -> Result[Unit,HalError] fun TransferInPlace(var self, buf: *U8, len: I64) -> Result[Unit,HalError] }`
+- `pub trait I2cBus { fun Write(var self, addr: U8, data: Slice[U8]) -> Result[Unit,HalError] fun Read(var self, addr: U8, buf: *U8, len: I64) -> Result[Unit,HalError] fun WriteRead(var self, addr: U8, tx: Slice[U8], rxBuf: *U8, rxLen: I64) -> Result[Unit,HalError] }`
+- `pub trait PwmChannel { fun Enable(var self) -> Result[Unit,HalError] fun Disable(var self) -> Result[Unit,HalError] fun MaxDuty(self) -> U32 fun SetDuty(var self, duty: U32) -> Result[Unit,HalError] }`
+- `pub trait DelayUs { fun DelayUs(var self, us: U32) fun DelayMs(var self, ms: U32) }`
+- `pub fun Bit(n: U32) -> U32` — Returns a 32-bit mask with bit `n` set (`1u32 << n`, or `0` if `n >= 32`).
+- `pub fun BitMask(shift: U32, width: U32) -> U32` — Returns a 32-bit contiguous bitmask of `width` ones shifted left by `shift`.
+- `pub struct Reg32 { pub base: USize pub offset: USize }`
+- `pub fun Reg32.New(base: USize, offset: USize) -> Reg32` — Volatile 32-bit MMIO register descriptor wrapping `base + offset`.
+- `pub fun Reg32.At(addr: USize) -> Reg32` — Creates a `Reg32` at an absolute address (`offset = 0`).
+- `pub fun Reg32.FromPtr(base: *U32, offset: USize) -> Reg32` — Creates a `Reg32` from a host/mock `*U32` base pointer plus a byte `offset`.
+- `pub fun Reg32.Addr(self) -> USize` — Returns the effective address (`base + offset`).
+- `pub unsafe fun Reg32.Read(self) -> U32` — Performs a volatile 32-bit read via `core.mmio.Reg32`.
+- `pub unsafe fun Reg32.Write(self, val: U32)` — Performs a volatile 32-bit write via `core.mmio.Reg32`.
+- `pub unsafe fun Reg32.SetBits(self, mask: U32)` — Sets all bits present in `mask` (`reg |= mask`).
+- `pub unsafe fun Reg32.ClearBits(self, mask: U32)` — Clears all bits present in `mask` (`reg &= ~mask`).
+- `pub unsafe fun Reg32.ModifyBits(self, clearMask: U32, setMask: U32)` — Clears `clearMask` bits and sets `setMask` bits (`reg = (reg & ~clearMask) | setMask`).
+- `pub unsafe fun Reg32.ReadField(self, shift: U32, width: U32) -> U32` — Reads a bitfield of `width` bits starting at `shift`.
+- `pub unsafe fun Reg32.WriteField(self, shift: U32, width: U32, val: U32)` — Writes `val` into a bitfield of `width` bits starting at `shift`.
+- `pub unsafe fun Reg32.TestBits(self, mask: U32) -> Bool` — Returns `true` if all bits in `mask` are currently set.
+- `pub unsafe fun Reg32.AnyBits(self, mask: U32) -> Bool` — Returns `true` if any bit in `mask` is currently set.
+- `pub unsafe fun Reg32.WaitBitsSet(self, mask: U32, maxPolls: U32) -> Result[Unit,HalError]` — Spins until all bits in `mask` become set, or returns `HalError.Timeout` after `maxPolls`.
+- `pub unsafe fun Reg32.WaitBitsClear(self, mask: U32, maxPolls: U32) -> Result[Unit,HalError]` — Spins until all bits in `mask` become clear, or returns `HalError.Timeout` after `maxPolls`.
+- `pub struct RegDesc { pub offset: USize }`
+- `pub fun RegDesc.New(offset: USize) -> RegDesc` — Relative 32-bit register offset descriptor reusable across peripheral instances.
+- `pub fun RegDesc.At(self, base: USize) -> Reg32`
+- `pub unsafe fun RegDesc.Read(self, base: USize) -> U32`
+- `pub unsafe fun RegDesc.Write(self, base: USize, val: U32)`
+- `pub unsafe fun RegDesc.SetBits(self, base: USize, mask: U32)`
+- `pub unsafe fun RegDesc.ClearBits(self, base: USize, mask: U32)`
+- `pub unsafe fun RegDesc.ModifyBits(self, base: USize, clearMask: U32, setMask: U32)`
+- `pub struct RegField { pub offset: USize pub shift: U32 pub width: U32 }`
+- `pub fun RegField.New(offset: USize, shift: U32, width: U32) -> RegField` — Relative 32-bit register bitfield descriptor (`offset`, `shift`, `width`).
+- `pub fun RegField.Mask(self) -> U32`
+- `pub unsafe fun RegField.Read(self, base: USize) -> U32`
+- `pub unsafe fun RegField.Write(self, base: USize, val: U32)`
+- `pub struct SpinDelay { pub cyclesPerUs: U32 }`
+- `pub fun SpinDelay.FromClock(cpuHz: U32, loopCycles: U32) -> SpinDelay` — Simple CPU cycle-based busy-wait delay implementing `DelayUs`.
+- `pub fun SpinDelay.DelayUs(var self, us: U32)`
+- `pub fun SpinDelay.DelayMs(var self, ms: U32)`
+- `pub fun SerialWriteSlice[T](var tx: T, data: Slice[U8]) -> Result[Unit,HalError]` — Writes every byte in `data` to any `SerialTx` implementation.
+- `pub unsafe fun SerialWritePtr[T](var tx: T, ptr: *U8, len: I64) -> Result[Unit,HalError]` — Writes `len` bytes from raw pointer `ptr` to any `SerialTx` implementation (zero-GC stack buffer friendly).
+- `pub fun SerialWriteStr[T](var tx: T, s: String) -> Result[Unit,HalError]` — Writes all UTF-8 bytes of `s` to any `SerialTx` implementation without heap allocation.
+- `pub fun PulseOutput[P, D](var pin: P, var delay: D, highUs: U32) -> Result[Unit,HalError]` — Emits a single high pulse on any `OutputPin` using any `DelayUs`.
+- `pub fun SetPwmPercent[P](var pwm: P, percent: U32) -> Result[Unit,HalError]` — Sets duty cycle as a percentage (`0..=100`) on any `PwmChannel`.
+- `pub const RP2040_SIO_BASE: USize`
+- `pub const RP2040_IO_BANK0_BASE: USize`
+- `pub const RP2040_PADS_BANK0_BASE: USize`
+- `pub const RP2040_RESETS_BASE: USize`
+- `pub const RP2040_UART0_BASE: USize`
+- `pub const RP2040_UART1_BASE: USize`
+- `pub const RP2040_PWM_BASE: USize`
+- `pub const RP2040_MAX_GPIO: U8`
+- `pub const RP2040_SIO_CPUID: USize`
+- `pub const RP2040_SIO_GPIO_IN: USize`
+- `pub const RP2040_SIO_GPIO_OUT: USize`
+- `pub const RP2040_SIO_GPIO_OUT_SET: USize`
+- `pub const RP2040_SIO_GPIO_OUT_CLR: USize`
+- `pub const RP2040_SIO_GPIO_OUT_XOR: USize`
+- `pub const RP2040_SIO_GPIO_OE: USize`
+- `pub const RP2040_SIO_GPIO_OE_SET: USize`
+- `pub const RP2040_SIO_GPIO_OE_CLR: USize`
+- `pub const RP2040_SIO_GPIO_OE_XOR: USize`
+- `pub const RP2040_FUNC_SPI: U8`
+- `pub const RP2040_FUNC_UART: U8`
+- `pub const RP2040_FUNC_I2C: U8`
+- `pub const RP2040_FUNC_PWM: U8`
+- `pub const RP2040_FUNC_SIO: U8`
+- `pub const RP2040_FUNC_NULL: U8`
+- `pub const RP2040_IO_BANK0_CTRL_STRIDE: USize`
+- `pub const RP2040_IO_BANK0_CTRL_OFFSET: USize`
+- `pub const RP2040_IO_BANK0_FUNCSEL_WIDTH: U32`
+- `pub const RP2040_IO_BANK0_MAX_FUNCSEL: U8`
+- `pub const RP2040_PADS_GPIO_BASE: USize`
+- `pub const RP2040_PADS_GPIO_SLEWFAST: U32`
+- `pub const RP2040_PADS_GPIO_SCHMITT: U32`
+- `pub const RP2040_PADS_GPIO_PDE: U32`
+- `pub const RP2040_PADS_GPIO_PUE: U32`
+- `pub const RP2040_PADS_GPIO_IE: U32`
+- `pub const RP2040_PADS_GPIO_OD: U32`
+- `pub const RP2040_RESETS_RESET: USize`
+- `pub const RP2040_RESETS_WDSEL: USize`
+- `pub const RP2040_RESETS_RESET_DONE: USize`
+- `pub const RP2040_RESET_I2C0: U32`
+- `pub const RP2040_RESET_I2C1: U32`
+- `pub const RP2040_RESET_IO_BANK0: U32`
+- `pub const RP2040_RESET_PADS_BANK0: U32`
+- `pub const RP2040_RESET_PWM: U32`
+- `pub const RP2040_RESET_SPI0: U32`
+- `pub const RP2040_RESET_SPI1: U32`
+- `pub const RP2040_RESET_UART0: U32`
+- `pub const RP2040_RESET_UART1: U32`
+- `pub const RP2040_UART_DR: USize`
+- `pub const RP2040_UART_FR: USize`
+- `pub const RP2040_UART_IBRD: USize`
+- `pub const RP2040_UART_FBRD: USize`
+- `pub const RP2040_UART_LCR_H: USize`
+- `pub const RP2040_UART_CR: USize`
+- `pub const RP2040_UART_DR_OE: U32`
+- `pub const RP2040_UART_FR_BUSY: U32`
+- `pub const RP2040_UART_FR_RXFE: U32`
+- `pub const RP2040_UART_FR_TXFF: U32`
+- `pub const RP2040_UART_LCR_H_FEN: U32`
+- `pub const RP2040_UART_LCR_H_WLEN_8: U32`
+- `pub const RP2040_UART_LCR_H_FRAME_MASK: U32`
+- `pub const RP2040_UART_CR_UARTEN: U32`
+- `pub const RP2040_UART_CR_LBE: U32`
+- `pub const RP2040_UART_CR_TXE: U32`
+- `pub const RP2040_UART_CR_RXE: U32`
+- `pub const RP2040_PWM_SLICE_STRIDE: USize`
+- `pub const RP2040_PWM_CSR: USize`
+- `pub const RP2040_PWM_DIV: USize`
+- `pub const RP2040_PWM_CTR: USize`
+- `pub const RP2040_PWM_CC: USize`
+- `pub const RP2040_PWM_TOP: USize`
+- `pub const RP2040_PWM_CSR_EN: U32`
+- `pub const RP2040_PWM_MAX_SLICE: U8`
+- `pub const RP2040_PWM_DIV_INT_SHIFT: U32`
+- `pub const RP2040_PWM_DIV_MAX_FRAC: U8`
+- `pub const RP2040_PWM_CC_CHB_SHIFT: U32`
+- `pub const RP2040_UART_IBRD_MAX: U64`
+- `pub const RP2040_UART_FBRD_SCALE: U64`
+- `pub struct Rp2040Resets { /* private fields */ }`
+- `pub fun Rp2040Resets.New() -> Rp2040Resets` — RP2040 Subsystem Resets controller (`0x4000C000`).
+- `pub unsafe fun Rp2040Resets.FromBase(base: USize) -> Rp2040Resets`
+- `pub fun Rp2040Resets.Base(self) -> USize`
+- `pub fun Rp2040Resets.ResetReg(self) -> Reg32`
+- `pub fun Rp2040Resets.ResetDoneReg(self) -> Reg32`
+- `pub fun Rp2040Resets.AssertReset(self, mask: U32)` — Asserts reset on all subsystem bits present in `mask`.
+- `pub fun Rp2040Resets.ReleaseReset(self, mask: U32)` — Releases reset on all subsystem bits present in `mask`.
+- `pub fun Rp2040Resets.IsResetDone(self, mask: U32) -> Bool` — Returns `true` when all subsystems in `mask` report ready in `RESET_DONE`.
+- `pub fun Rp2040Resets.UnresetBlockWait(self, mask: U32, maxPolls: U32) -> Result[Unit,HalError]` — Releases reset on `mask` and polls `RESET_DONE` up to `maxPolls`.
+- `pub struct Rp2040Pin { pub pin: U8 /* private fields */ }`
+- `pub fun Rp2040Pin.New(pin: U8) -> Rp2040Pin` — RP2040 GPIO pin handle (`pin` in `0..=29`) backed by SIO, IO_BANK0, and PADS_BANK0 register blocks.
+- `pub unsafe fun Rp2040Pin.FromBases(sioBase: USize, ioBank0Base: USize, pin: U8) -> Rp2040Pin` — Creates a pin backed by custom SIO and IO_BANK0 bases, defaulting PADS_BANK0 to its standard hardware base.
+- `pub unsafe fun Rp2040Pin.FromAllBases(sioBase: USize, ioBank0Base: USize, padsBank0Base: USize, pin: U8) -> Rp2040Pin` — Constructs a pin backed by custom or mock SIO, IO_BANK0, and PADS_BANK0 register buffers.
+- `pub unsafe fun Rp2040Pin.WithPadsBase(self, padsBank0Base: USize) -> Rp2040Pin` — Returns a copy of this pin handle with a custom or mock `PADS_BANK0` base address.
+- `pub fun Rp2040Pin.SioBase(self) -> USize`
+- `pub fun Rp2040Pin.IoBank0Base(self) -> USize`
+- `pub fun Rp2040Pin.PadsBank0Base(self) -> USize`
+- `pub fun Rp2040Pin.IsValid(self) -> Bool`
+- `pub fun Rp2040Pin.CtrlReg(self) -> Reg32`
+- `pub fun Rp2040Pin.PadCtrlReg(self) -> Reg32` — Returns the `PADS_BANK0: GPIOx` register descriptor (`0x004 + pin * 4`, RP2040 Datasheet Section 2.19.6.3).
+- `pub fun Rp2040Pin.GpioIn(self) -> Reg32`
+- `pub fun Rp2040Pin.GpioOutSet(self) -> Reg32`
+- `pub fun Rp2040Pin.GpioOutClr(self) -> Reg32`
+- `pub fun Rp2040Pin.GpioOutXor(self) -> Reg32`
+- `pub fun Rp2040Pin.GpioOeSet(self) -> Reg32`
+- `pub fun Rp2040Pin.GpioOeClr(self) -> Reg32`
+- `pub fun Rp2040Pin.SetFuncSel(self, funcSel: U8) -> Result[Unit,HalError]` — Programs `IO_BANK0.GPIOx_CTRL.FUNCSEL` (bits `4:0`, valid `0..=31`; RP2040 Datasheet Section 2.19.6.1).
+- `pub fun Rp2040Pin.SetPull(self, pullUp: Bool, pullDown: Bool) -> Result[Unit,HalError]` — Programs `PADS_BANK0.GPIOx` pull-up (`PUE`) and pull-down (`PDE`) bits; requires a non-zero `padsBank0Base`.
+- `pub fun Rp2040Pin.Configure(self, mode: PinMode) -> Result[Unit,HalError]` — Configures IO_BANK0 function selection, PADS_BANK0 pull/input/output enable, and SIO output enable.
+- `pub fun Rp2040Pin.SetHigh(var self) -> Result[Unit,HalError]`
+- `pub fun Rp2040Pin.SetLow(var self) -> Result[Unit,HalError]`
+- `pub fun Rp2040Pin.SetState(var self, state: PinState) -> Result[Unit,HalError]`
+- `pub fun Rp2040Pin.Toggle(var self) -> Result[Unit,HalError]`
+- `pub fun Rp2040Pin.ReadState(self) -> Result[PinState,HalError]`
+- `pub fun Rp2040Pin.IsHigh(self) -> Result[Bool,HalError]`
+- `pub fun Rp2040Pin.IsLow(self) -> Result[Bool,HalError]`
+- `pub struct Rp2040BaudDiv { pub ibrd: U32 pub fbrd: U32 }`
+- `pub struct Rp2040Uart { pub pollLimit: U32 /* private fields */ }`
+- `pub fun Rp2040Uart.Uart0() -> Rp2040Uart` — Calculated PL011 integer (`IBRD`) and 6-bit fractional (`FBRD`) baud rate divisors.
+- `pub fun Rp2040Uart.Uart1() -> Rp2040Uart`
+- `pub unsafe fun Rp2040Uart.FromBase(base: USize) -> Rp2040Uart`
+- `pub fun Rp2040Uart.Base(self) -> USize`
+- `pub fun Rp2040Uart.WithPollLimit(self, limit: U32) -> Rp2040Uart`
+- `pub fun Rp2040Uart.DrDesc() -> RegDesc` — Relative register descriptors for the PL011 UART block (`DR`/`FR`/`IBRD`/`FBRD`/`LCR_H`/`CR`).
+- `pub fun Rp2040Uart.FrDesc() -> RegDesc`
+- `pub fun Rp2040Uart.IbrdDesc() -> RegDesc`
+- `pub fun Rp2040Uart.FbrdDesc() -> RegDesc`
+- `pub fun Rp2040Uart.LcrHDesc() -> RegDesc`
+- `pub fun Rp2040Uart.CrDesc() -> RegDesc`
+- `pub fun Rp2040Uart.LcrHParityField() -> RegField` — `UART_LCR_H` parity/stop (`[3:1]`, with framebreak at bit 0), `WLEN[6:5]`, `FEN[4]`, and `UART_CR` enable bitfield descriptors.
+- `pub fun Rp2040Uart.LcrHWlenField() -> RegField`
+- `pub fun Rp2040Uart.LcrHFenField() -> RegField`
+- `pub fun Rp2040Uart.CrUartenField() -> RegField`
+- `pub fun Rp2040Uart.CrTxeField() -> RegField`
+- `pub fun Rp2040Uart.CrRxeField() -> RegField`
+- `pub fun Rp2040Uart.Dr(self) -> Reg32`
+- `pub fun Rp2040Uart.Fr(self) -> Reg32`
+- `pub fun Rp2040Uart.Ibrd(self) -> Reg32`
+- `pub fun Rp2040Uart.Fbrd(self) -> Reg32`
+- `pub fun Rp2040Uart.LcrH(self) -> Reg32`
+- `pub fun Rp2040Uart.Cr(self) -> Reg32`
+- `pub fun Rp2040Uart.ComputeBaudDiv(clkPeriHz: U32, baudRate: U32) -> Result[Rp2040BaudDiv,HalError]` — Computes PL011 `IBRD` (`1..=65535`) and `FBRD` (`0..=63`) following the RP2040 Datasheet Section 4.2.7 formula.
+- `pub fun Rp2040Uart.Init(self, clkPeriHz: U32, baudRate: U32) -> Result[Unit,HalError]` — Disables UART, programs `IBRD`/`FBRD`, configures 8N1 + FIFO (`LCR_H`), and enables `UARTEN | TXE | RXE` while preserving unrelated `CR` bits.
+- `pub fun Rp2040Uart.TryWriteByte(var self, b: U8) -> Result[Bool,HalError]`
+- `pub fun Rp2040Uart.WriteByte(var self, b: U8) -> Result[Unit,HalError]`
+- `pub fun Rp2040Uart.Flush(var self) -> Result[Unit,HalError]`
+- `pub fun Rp2040Uart.TryReadByte(var self) -> Result[Option[U8],HalError]`
+- `pub fun Rp2040Uart.ReadByte(var self) -> Result[U8,HalError]`
+- `pub struct Rp2040PwmTiming { pub divInt: U8 pub top: U16 }`
+- `pub fun Rp2040ComputePwmTiming(sysClkHz: U32, pwmFreqHz: U32) -> Result[Rp2040PwmTiming,HalError]` — Calculated RP2040 PWM integer clock divider (`divInt` in `1..=255`) and wrap value (`top`).
+- `pub struct Rp2040PwmChannel { pub slice: U8 pub isChannelB: Bool pub top: U16 /* private fields */ }`
+- `pub fun Rp2040PwmChannel.New(slice: U8, isChannelB: Bool) -> Rp2040PwmChannel` — RP2040 PWM slice channel (`slice` in `0..=7`, Channel A or B).
+- `pub fun Rp2040PwmChannel.ForPin(pin: U8) -> Rp2040PwmChannel` — Maps an RP2040 GPIO pin (`0..=29`) to its hardware PWM slice `(pin >> 1) & 7` and channel (`pin & 1 == 1`).
+- `pub unsafe fun Rp2040PwmChannel.FromBase(base: USize, slice: U8, isChannelB: Bool) -> Rp2040PwmChannel`
+- `pub fun Rp2040PwmChannel.Base(self) -> USize`
+- `pub fun Rp2040PwmChannel.Csr(self) -> Reg32`
+- `pub fun Rp2040PwmChannel.Div(self) -> Reg32`
+- `pub fun Rp2040PwmChannel.Ctr(self) -> Reg32`
+- `pub fun Rp2040PwmChannel.Cc(self) -> Reg32`
+- `pub fun Rp2040PwmChannel.TopReg(self) -> Reg32`
+- `pub fun Rp2040PwmChannel.Configure(var self, divInt: U8, divFrac: U8, top: U16) -> Result[Unit,HalError]` — Configures 8.4 clock divider (`divInt` in `1..=255`, `divFrac` in `0..=15`) and `TOP` wrap value.
+- `pub fun Rp2040PwmChannel.ConfigureFreq(var self, sysClkHz: U32, pwmFreqHz: U32) -> Result[Unit,HalError]` — Computes `divInt` and `TOP` automatically for a target `pwmFreqHz` from `sysClkHz`.
+- `pub fun Rp2040PwmChannel.Enable(var self) -> Result[Unit,HalError]`
+- `pub fun Rp2040PwmChannel.Disable(var self) -> Result[Unit,HalError]`
+- `pub fun Rp2040PwmChannel.MaxDuty(self) -> U32`
+- `pub fun Rp2040PwmChannel.SetDuty(var self, duty: U32) -> Result[Unit,HalError]`
+- `pub const STM32F4_RCC_BASE: USize`
+- `pub const STM32F4_GPIOA_BASE: USize`
+- `pub const STM32F4_GPIO_STRIDE: USize`
+- `pub const STM32F4_USART1_BASE: USize`
+- `pub const STM32F4_USART2_BASE: USize`
+- `pub const STM32F4_USART6_BASE: USize`
+- `pub const STM32F4_TIM2_BASE: USize`
+- `pub const STM32F4_TIM3_BASE: USize`
+- `pub const STM32F4_TIM4_BASE: USize`
+- `pub const STM32F4_TIM5_BASE: USize`
+- `pub const STM32F4_SYSTICK_BASE: USize`
+- `pub const STM32F4_RCC_CR: USize`
+- `pub const STM32F4_RCC_PLLCFGR: USize`
+- `pub const STM32F4_RCC_CFGR: USize`
+- `pub const STM32F4_RCC_AHB1ENR: USize`
+- `pub const STM32F4_RCC_APB1ENR: USize`
+- `pub const STM32F4_RCC_APB2ENR: USize`
+- `pub const STM32F4_RCC_APB1_TIM2EN: U32`
+- `pub const STM32F4_RCC_APB1_TIM3EN: U32`
+- `pub const STM32F4_RCC_APB1_TIM4EN: U32`
+- `pub const STM32F4_RCC_APB1_TIM5EN: U32`
+- `pub const STM32F4_RCC_APB1_SPI2EN: U32`
+- `pub const STM32F4_RCC_APB1_USART2EN: U32`
+- `pub const STM32F4_RCC_APB1_I2C1EN: U32`
+- `pub const STM32F4_RCC_APB2_USART1EN: U32`
+- `pub const STM32F4_RCC_APB2_USART6EN: U32`
+- `pub const STM32F4_RCC_APB2_SPI1EN: U32`
+- `pub const STM32F4_GPIO_MODER: USize`
+- `pub const STM32F4_GPIO_OTYPER: USize`
+- `pub const STM32F4_GPIO_OSPEEDR: USize`
+- `pub const STM32F4_GPIO_PUPDR: USize`
+- `pub const STM32F4_GPIO_IDR: USize`
+- `pub const STM32F4_GPIO_ODR: USize`
+- `pub const STM32F4_GPIO_BSRR: USize`
+- `pub const STM32F4_GPIO_AFRL: USize`
+- `pub const STM32F4_GPIO_AFRH: USize`
+- `pub const STM32F4_GPIO_MAX_PIN: U8`
+- `pub const STM32F4_GPIO_MAX_SPEED: U8`
+- `pub const STM32F4_GPIO_MAX_AF: U8`
+- `pub const STM32F4_GPIO_MODER_INPUT: U32`
+- `pub const STM32F4_GPIO_MODER_OUTPUT: U32`
+- `pub const STM32F4_GPIO_MODER_AF: U32`
+- `pub const STM32F4_GPIO_PUPDR_NONE: U32`
+- `pub const STM32F4_GPIO_PUPDR_UP: U32`
+- `pub const STM32F4_GPIO_PUPDR_DOWN: U32`
+- `pub const STM32F4_GPIO_BSRR_RESET_SHIFT: U32`
+- `pub const STM32F4_USART_SR: USize`
+- `pub const STM32F4_USART_DR: USize`
+- `pub const STM32F4_USART_BRR: USize`
+- `pub const STM32F4_USART_CR1: USize`
+- `pub const STM32F4_USART_CR2: USize`
+- `pub const STM32F4_USART_CR3: USize`
+- `pub const STM32F4_USART_SR_ORE: U32`
+- `pub const STM32F4_USART_SR_RXNE: U32`
+- `pub const STM32F4_USART_SR_TC: U32`
+- `pub const STM32F4_USART_SR_TXE: U32`
+- `pub const STM32F4_USART_CR1_RE: U32`
+- `pub const STM32F4_USART_CR1_TE: U32`
+- `pub const STM32F4_USART_CR1_RXNEIE: U32`
+- `pub const STM32F4_USART_CR1_PCE: U32`
+- `pub const STM32F4_USART_CR1_M: U32`
+- `pub const STM32F4_USART_CR1_UE: U32`
+- `pub const STM32F4_USART_CR1_OVER8: U32`
+- `pub const STM32F4_USART_CR2_STOP_MASK: U32`
+- `pub const STM32F4_USART_CR2_STOP_1: U32`
+- `pub const STM32F4_USART_BRR_MIN: U64`
+- `pub const STM32F4_USART_BRR_MAX: U64`
+- `pub const STM32F4_TIM_CR1: USize`
+- `pub const STM32F4_TIM_EGR: USize`
+- `pub const STM32F4_TIM_CCMR1: USize`
+- `pub const STM32F4_TIM_CCMR2: USize`
+- `pub const STM32F4_TIM_CCER: USize`
+- `pub const STM32F4_TIM_CNT: USize`
+- `pub const STM32F4_TIM_PSC: USize`
+- `pub const STM32F4_TIM_ARR: USize`
+- `pub const STM32F4_TIM_CCR1: USize`
+- `pub const STM32F4_TIM_CCR2: USize`
+- `pub const STM32F4_TIM_CCR3: USize`
+- `pub const STM32F4_TIM_CCR4: USize`
+- `pub const STM32F4_TIM_CR1_CEN: U32`
+- `pub const STM32F4_TIM_CR1_ARPE: U32`
+- `pub const STM32F4_TIM_EGR_UG: U32`
+- `pub const STM32F4_TIM_CCMR_CH_MASK: U32`
+- `pub const STM32F4_TIM_CCMR_PWM1_PE: U32`
+- `pub const STM32F4_TIM_CCER_CH_STRIDE: U32`
+- `pub const STM32F4_SYSTICK_CSR: USize`
+- `pub const STM32F4_SYSTICK_RVR: USize`
+- `pub const STM32F4_SYSTICK_CVR: USize`
+- `pub const STM32F4_SYSTICK_CALIB: USize`
+- `pub const STM32F4_SYSTICK_CSR_ENABLE: U32`
+- `pub const STM32F4_SYSTICK_CSR_TICKINT: U32`
+- `pub const STM32F4_SYSTICK_CSR_CLKSOURCE: U32`
+- `pub const STM32F4_SYSTICK_CSR_COUNTFLAG: U32`
+- `pub const STM32F4_SYSTICK_MAX_RELOAD: U32`
+- `pub enum Stm32f4Port { PortA PortB PortC PortD PortE PortF PortG PortH }`
+- `pub fun Stm32f4Port.Index(self) -> U8` — STM32F4 GPIO port bank (`GPIOA`..`GPIOH`).
+- `pub fun Stm32f4Port.BaseAddr(self) -> USize` — Returns the hardware base address (`0x40020000 + 0x400 * index`).
+- `pub struct Stm32f4Rcc { /* private fields */ }`
+- `pub fun Stm32f4Rcc.New() -> Stm32f4Rcc` — STM32F4 Reset and Clock Control (`RCC`) register block.
+- `pub unsafe fun Stm32f4Rcc.FromBase(base: USize) -> Stm32f4Rcc`
+- `pub fun Stm32f4Rcc.Base(self) -> USize`
+- `pub fun Stm32f4Rcc.Ahb1Enr(self) -> Reg32`
+- `pub fun Stm32f4Rcc.Apb1Enr(self) -> Reg32`
+- `pub fun Stm32f4Rcc.Apb2Enr(self) -> Reg32`
+- `pub fun Stm32f4Rcc.EnableGpioClock(self, port: Stm32f4Port)`
+- `pub fun Stm32f4Rcc.DisableGpioClock(self, port: Stm32f4Port)`
+- `pub fun Stm32f4Rcc.IsGpioClockEnabled(self, port: Stm32f4Port) -> Bool`
+- `pub fun Stm32f4Rcc.EnableUsart1Clock(self)`
+- `pub fun Stm32f4Rcc.EnableUsart2Clock(self)`
+- `pub fun Stm32f4Rcc.EnableUsart6Clock(self)`
+- `pub fun Stm32f4Rcc.EnableSpi1Clock(self)`
+- `pub fun Stm32f4Rcc.EnableI2c1Clock(self)`
+- `pub fun Stm32f4Rcc.EnableTimClock(self, tim: U8) -> Result[Unit,HalError]` — Enables clock for general-purpose timer `tim` (`2..=5`).
+- `pub struct Stm32f4Pin { pub pin: U8 /* private fields */ }`
+- `pub fun Stm32f4Pin.New(port: Stm32f4Port, pin: U8) -> Stm32f4Pin` — STM32F4 GPIO pin handle (supports real hardware port bases or mock host buffers).
+- `pub unsafe fun Stm32f4Pin.FromBase(base: USize, pin: U8) -> Stm32f4Pin` — Constructs a pin backed by a custom or mock MMIO base address.
+- `pub fun Stm32f4Pin.Base(self) -> USize`
+- `pub fun Stm32f4Pin.IsValid(self) -> Bool`
+- `pub fun Stm32f4Pin.Moder(self) -> Reg32`
+- `pub fun Stm32f4Pin.Otyper(self) -> Reg32`
+- `pub fun Stm32f4Pin.Ospeedr(self) -> Reg32`
+- `pub fun Stm32f4Pin.Pupdr(self) -> Reg32`
+- `pub fun Stm32f4Pin.Idr(self) -> Reg32`
+- `pub fun Stm32f4Pin.Odr(self) -> Reg32`
+- `pub fun Stm32f4Pin.Bsrr(self) -> Reg32`
+- `pub fun Stm32f4Pin.SetSpeed(self, speed: U8) -> Result[Unit,HalError]` — Configures output slew rate (`0`=Low, `1`=Medium, `2`=Fast, `3`=High; RM0368 Section 8.4.3).
+- `pub fun Stm32f4Pin.SetAlternate(self, af: U8) -> Result[Unit,HalError]` — Configures the 4-bit alternate function index (`0..=15`) in `AFRL` or `AFRH` (RM0368 Sections 8.4.9-8.4.10).
+- `pub fun Stm32f4Pin.Configure(self, mode: PinMode) -> Result[Unit,HalError]` — Configures `MODER`, `OTYPER`, `PUPDR`, and (for `.Alternate`) `AFRL`/`AFRH` (RM0368 Section 8.4).
+- `pub fun Stm32f4Pin.SetHigh(var self) -> Result[Unit,HalError]`
+- `pub fun Stm32f4Pin.SetLow(var self) -> Result[Unit,HalError]`
+- `pub fun Stm32f4Pin.SetState(var self, state: PinState) -> Result[Unit,HalError]`
+- `pub fun Stm32f4Pin.Toggle(var self) -> Result[Unit,HalError]`
+- `pub fun Stm32f4Pin.ReadState(self) -> Result[PinState,HalError]`
+- `pub fun Stm32f4Pin.IsHigh(self) -> Result[Bool,HalError]`
+- `pub fun Stm32f4Pin.IsLow(self) -> Result[Bool,HalError]`
+- `pub struct Stm32f4Usart { pub pollLimit: U32 /* private fields */ }`
+- `pub fun Stm32f4Usart.Usart1() -> Stm32f4Usart` — STM32F4 USART1 / USART2 / USART6 driver (16x oversampling, 8N1).
+- `pub fun Stm32f4Usart.Usart2() -> Stm32f4Usart`
+- `pub fun Stm32f4Usart.Usart6() -> Stm32f4Usart`
+- `pub unsafe fun Stm32f4Usart.FromBase(base: USize) -> Stm32f4Usart`
+- `pub fun Stm32f4Usart.Base(self) -> USize`
+- `pub fun Stm32f4Usart.WithPollLimit(self, limit: U32) -> Stm32f4Usart`
+- `pub fun Stm32f4Usart.SrDesc() -> RegDesc` — Relative register descriptors for the USART register block (`SR`/`DR`/`BRR`/`CR1`/`CR2`/`CR3`).
+- `pub fun Stm32f4Usart.DrDesc() -> RegDesc`
+- `pub fun Stm32f4Usart.BrrDesc() -> RegDesc`
+- `pub fun Stm32f4Usart.Cr1Desc() -> RegDesc`
+- `pub fun Stm32f4Usart.Cr2Desc() -> RegDesc`
+- `pub fun Stm32f4Usart.Cr3Desc() -> RegDesc`
+- `pub fun Stm32f4Usart.Cr1ReField() -> RegField` — `USART_CR1` bitfield descriptors (`RE`, `TE`, `UE`, `M`, `PCE`, `OVER8`) and `USART_CR2.STOP[13:12]`.
+- `pub fun Stm32f4Usart.Cr1TeField() -> RegField`
+- `pub fun Stm32f4Usart.Cr1UeField() -> RegField`
+- `pub fun Stm32f4Usart.Cr1MField() -> RegField`
+- `pub fun Stm32f4Usart.Cr1PceField() -> RegField`
+- `pub fun Stm32f4Usart.Cr1Over8Field() -> RegField`
+- `pub fun Stm32f4Usart.Cr2StopField() -> RegField`
+- `pub fun Stm32f4Usart.Sr(self) -> Reg32`
+- `pub fun Stm32f4Usart.Dr(self) -> Reg32`
+- `pub fun Stm32f4Usart.Brr(self) -> Reg32`
+- `pub fun Stm32f4Usart.Cr1(self) -> Reg32`
+- `pub fun Stm32f4Usart.Cr2(self) -> Reg32`
+- `pub fun Stm32f4Usart.Cr3(self) -> Reg32`
+- `pub fun Stm32f4Usart.ComputeBrr(pclkHz: U32, baudRate: U32) -> Result[U32,HalError]` — Computes the 16-bit `USART_BRR` value for OVER8=0 (`round(pclkHz / baudRate)`, RM0368 Section 19.3.4).
+- `pub fun Stm32f4Usart.Init(self, pclkHz: U32, baudRate: U32) -> Result[Unit,HalError]` — Configures 8N1 baud rate (`BRR`), clears `CR2.STOP[13:12]` for 1 stop bit, and enables `UE | TE | RE` in `CR1` while preserving unrelated control bits.
+- `pub fun Stm32f4Usart.TryWriteByte(var self, b: U8) -> Result[Bool,HalError]`
+- `pub fun Stm32f4Usart.WriteByte(var self, b: U8) -> Result[Unit,HalError]`
+- `pub fun Stm32f4Usart.Flush(var self) -> Result[Unit,HalError]`
+- `pub fun Stm32f4Usart.TryReadByte(var self) -> Result[Option[U8],HalError]`
+- `pub fun Stm32f4Usart.ReadByte(var self) -> Result[U8,HalError]`
+- `pub struct Stm32f4PwmTiming { pub psc: U32 pub arr: U32 }`
+- `pub fun Stm32f4ComputePwmTiming(timerClkHz: U32, pwmFreqHz: U32) -> Result[Stm32f4PwmTiming,HalError]` — Calculated STM32F4 timer prescaler (`PSC`) and auto-reload (`ARR`) values.
+- `pub struct Stm32f4PwmChannel { pub channel: U8 pub arr: U32 /* private fields */ }`
+- `pub fun Stm32f4PwmChannel.Tim2(channel: U8) -> Stm32f4PwmChannel` — STM32F4 TIM2-TIM5 PWM output channel (`channel` in `1..=4`).
+- `pub fun Stm32f4PwmChannel.Tim3(channel: U8) -> Stm32f4PwmChannel`
+- `pub fun Stm32f4PwmChannel.Tim4(channel: U8) -> Stm32f4PwmChannel`
+- `pub fun Stm32f4PwmChannel.Tim5(channel: U8) -> Stm32f4PwmChannel`
+- `pub unsafe fun Stm32f4PwmChannel.FromBase(base: USize, channel: U8) -> Stm32f4PwmChannel`
+- `pub fun Stm32f4PwmChannel.Base(self) -> USize`
+- `pub fun Stm32f4PwmChannel.Configure(var self, timerClkHz: U32, pwmFreqHz: U32) -> Result[Unit,HalError]` — Configures `PSC`, `ARR`, PWM Mode 1 (`OCxM = 0b110`, `OCxPE = 1`), updates shadows (`UG`), and starts the timer.
+- `pub fun Stm32f4PwmChannel.Enable(var self) -> Result[Unit,HalError]`
+- `pub fun Stm32f4PwmChannel.Disable(var self) -> Result[Unit,HalError]`
+- `pub fun Stm32f4PwmChannel.MaxDuty(self) -> U32`
+- `pub fun Stm32f4PwmChannel.SetDuty(var self, duty: U32) -> Result[Unit,HalError]`
+- `pub struct Stm32f4SysTick { pub cpuClkHz: U32 /* private fields */ }`
+- `pub fun Stm32f4SysTick.New(cpuClkHz: U32) -> Stm32f4SysTick` — ARM Cortex-M4 SysTick timer (`0xE000E010`).
+- `pub unsafe fun Stm32f4SysTick.FromBase(base: USize, cpuClkHz: U32) -> Stm32f4SysTick`
+- `pub fun Stm32f4SysTick.Base(self) -> USize`
+- `pub fun Stm32f4SysTick.Csr(self) -> Reg32`
+- `pub fun Stm32f4SysTick.Rvr(self) -> Reg32`
+- `pub fun Stm32f4SysTick.Cvr(self) -> Reg32`
+- `pub fun Stm32f4SysTick.ConfigureReload(self, reload: U32, enableIrq: Bool) -> Result[Unit,HalError]` — Configures raw 24-bit SysTick reload value (`1..=0x00FFFFFF`), resets counter, and enables processor-clock SysTick.
+- `pub fun Stm32f4SysTick.ConfigureHz(self, tickHz: U32, enableIrq: Bool) -> Result[Unit,HalError]` — Configures periodic SysTick interrupts or polling at `tickHz`.
+- `pub fun Stm32f4SysTick.HasWrapped(self) -> Bool`
+- `pub fun Stm32f4SysTick.CurrentValue(self) -> U32`
+- `pub fun Stm32f4SysTick.Disable(self)`
+
