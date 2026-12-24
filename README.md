@@ -12,17 +12,17 @@ Zero external dependencies, zero FFI (`[pure]`), zero `std` imports in library c
   - Volatile register wrapper: `Reg32` (`base + offset`) backed by `core.mmio.Reg32` with `Read`, `Write`, `SetBits`, `ClearBits`, `ModifyBits`, `ReadField`, `WriteField`, `TestBits`, `WaitBitsSet`, `WaitBitsClear`, and `FromPtr` for host mock-memory unit testing.
   - Reusable register descriptors: `RegDesc` (`offset` relative to any peripheral base) and `RegField` (`offset`, `shift`, `width`) with `Mask`/`Read`/`Write`; UART drivers expose `*Desc()` and bitfield helpers used by `Init` and validated in host tests.
   - Zero-GC generic helpers: `SerialWriteSlice`, `SerialWriteStr`, `SerialWritePtr`, `PulseOutput`, `SetPwmPercent`, `SpinDelay`.
-- **STM32F4 Driver (`src/stm32f4.lin`, ARM Cortex-M4, RM0368 / RM0090)**:
+- **STM32F4 Driver (`src/stm32f4.lin`, `src/stm32f4_uart.lin`, `src/stm32f4_timer.lin`, ARM Cortex-M4, RM0368 / RM0090)**:
   - `Stm32f4Rcc` (`0x40023800`: `AHB1ENR` / `APB1ENR` / `APB2ENR`).
   - `Stm32f4Pin` (`GPIOA`–`GPIOH`, `0x40020000 + 0x400 * port`: `MODER` / `OTYPER` / `OSPEEDR` / `PUPDR` / `IDR` / `ODR` / `BSRR` / `AFRL` / `AFRH`).
   - `Stm32f4Usart` (`USART1` / `USART2` / `USART6` with `BRR` baud calculation, `SR` / `DR` / `CR1` / `CR2` / `CR3`; `Init` uses `RegField` descriptors for `CR1` (`UE`/`TE`/`RE`/`M`/`PCE`/`OVER8`) and clears `CR2.STOP[13:12]` per RM0368/RM0090 Section 19.6.4).
   - `Stm32f4PwmChannel` (`TIM2`–`TIM5` with automatic `PSC`/`ARR` timing calculation and `CCR1`–`CCR4`).
   - `Stm32f4SysTick` (`0xE000E010`: `CSR` / `RVR` / `CVR`).
-- **ESP32-C3 Driver (`src/esp32c3.lin`, RISC-V 32IMC)**:
+- **ESP32-C3 Driver (`src/esp32c3.lin`, `src/esp32c3_uart.lin`, `src/esp32c3_timg.lin`, RISC-V 32IMC)**:
   - `Esp32c3Pin` (`GPIO` `0x60004000`: `OUT` / `OUT_W1TS` / `OUT_W1TC` / `ENABLE` / `ENABLE_W1TS` / `ENABLE_W1TC` / `IN`, plus `IO_MUX` `0x60009000`).
   - `Esp32c3Uart` (`UART0` `0x60000000` / `UART1` `0x60010000`: `FIFO` / `STATUS` / `CLKDIV` fractional divider / `CONF0` / `ID`; `Init` uses `RegDesc`/`RegField` helpers for `CLKDIV`, `CONF0` frame fields, and `ID.REG_UPDATE`; `UART_ID` is at offset `0x80` and `UART_DATE` at `0x7C` per ESP32-C3 TRM Section 25.6 / ESP-IDF `soc/esp32c3/include/soc/uart_reg.h`).
   - `Esp32c3Timg` (`TIMG0` `0x6001F000` / `TIMG1` `0x60020000`: 54-bit Timer0 & MWDT watchdog disable/feed).
-- **RP2040 Driver (`src/rp2040.lin`, ARM Cortex-M0+ / Raspberry Pi Pico)**:
+- **RP2040 Driver (`src/rp2040.lin`, `src/rp2040_uart.lin`, `src/rp2040_pwm.lin`, ARM Cortex-M0+ / Raspberry Pi Pico)**:
   - `Rp2040Resets` (`0x4000C000`: `RESET` / `RESET_DONE`).
   - `Rp2040Pin` (`SIO` `0xD0000000` atomic `SET`/`CLR`/`XOR` + `IO_BANK0` `0x40014000` `GPIOx_CTRL` `FUNCSEL`).
   - `Rp2040Uart` (PL011 `UART0` `0x40034000` / `UART1` `0x40038000`: `DR` / `FR` / `IBRD` / `FBRD` / `LCR_H` / `CR`; `Init` uses `RegDesc`/`RegField` helpers for `IBRD`/`FBRD`, `LCR_H` parity/WLEN/FEN fields, and `CR` enable bits).

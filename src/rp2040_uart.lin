@@ -1,0 +1,237 @@
+//! RP2040 (ARM Cortex-M0+ / Raspberry Pi Pico) bare-metal PL011 UART0/1 peripheral driver.
+//! Register map follows Raspberry Pi RP2040 Datasheet (Section 4.2.8).
+@file:NoGC
+
+import core.arch
+
+pub const RP2040_UART0_BASE: USize = 0x40034000
+pub const RP2040_UART1_BASE: USize = 0x40038000
+pub const RP2040_UART_DR: USize = 0x000
+pub const RP2040_UART_FR: USize = 0x018
+pub const RP2040_UART_IBRD: USize = 0x024
+pub const RP2040_UART_FBRD: USize = 0x028
+pub const RP2040_UART_LCR_H: USize = 0x02C
+pub const RP2040_UART_CR: USize = 0x030
+pub const RP2040_UART_DR_OE: U32 = 1u32 << 10u32
+pub const RP2040_UART_FR_BUSY: U32 = 1u32 << 3u32
+pub const RP2040_UART_FR_RXFE: U32 = 1u32 << 4u32
+pub const RP2040_UART_FR_TXFF: U32 = 1u32 << 5u32
+pub const RP2040_UART_LCR_H_FEN: U32 = 1u32 << 4u32
+pub const RP2040_UART_LCR_H_WLEN_8: U32 = 3u32 << 5u32
+pub const RP2040_UART_LCR_H_FRAME_MASK: U32 = 0x7Eu32
+pub const RP2040_UART_CR_UARTEN: U32 = 1u32 << 0u32
+pub const RP2040_UART_CR_LBE: U32 = 1u32 << 7u32
+pub const RP2040_UART_CR_TXE: U32 = 1u32 << 8u32
+pub const RP2040_UART_CR_RXE: U32 = 1u32 << 9u32
+pub const RP2040_UART_IBRD_MAX: U64 = 0xFFFFu64
+pub const RP2040_UART_FBRD_SCALE: U64 = 64u64
+
+pub struct Rp2040BaudDiv {
+	pub ibrd: U32
+	pub fbrd: U32
+}
+
+pub struct Rp2040Uart {
+	base: USize
+	pub pollLimit: U32
+}
+
+def Rp2040Uart {
+	/// Calculated PL011 integer (`IBRD`) and 6-bit fractional (`FBRD`) baud rate divisors.
+
+	/// RP2040 PL011 UART0 / UART1 controller.
+
+	pub fun Uart0() -> Rp2040Uart {
+		Rp2040Uart{ base: RP2040_UART0_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Uart1() -> Rp2040Uart {
+		Rp2040Uart{ base: RP2040_UART1_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	// SAFETY: Caller must guarantee `base` points to a valid aligned RP2040 PL011 UART register block.
+	pub unsafe fun FromBase(base: USize) -> Rp2040Uart {
+		Rp2040Uart{ base: base; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
+	}
+
+	pub fun WithPollLimit(self, limit: U32) -> Rp2040Uart {
+		Rp2040Uart{ base: self.base; pollLimit: limit }
+	}
+
+	/// Relative register descriptors for the PL011 UART block (`DR`/`FR`/`IBRD`/`FBRD`/`LCR_H`/`CR`).
+
+	pub fun DrDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_DR)
+	}
+
+	pub fun FrDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_FR)
+	}
+
+	pub fun IbrdDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_IBRD)
+	}
+
+	pub fun FbrdDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_FBRD)
+	}
+
+	pub fun LcrHDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_LCR_H)
+	}
+
+	pub fun CrDesc() -> RegDesc {
+		RegDesc.New(RP2040_UART_CR)
+	}
+
+	/// `UART_LCR_H` parity/stop (`[3:1]`, with framebreak at bit 0), `WLEN[6:5]`, `FEN[4]`, and `UART_CR` enable bitfield descriptors.
+
+	pub fun LcrHParityField() -> RegField {
+		RegField.New(RP2040_UART_LCR_H, 1u32, 3u32)
+	}
+
+	pub fun LcrHWlenField() -> RegField {
+		RegField.New(RP2040_UART_LCR_H, 5u32, 2u32)
+	}
+
+	pub fun LcrHFenField() -> RegField {
+		RegField.New(RP2040_UART_LCR_H, 4u32, 1u32)
+	}
+
+	pub fun CrUartenField() -> RegField {
+		RegField.New(RP2040_UART_CR, 0u32, 1u32)
+	}
+
+	pub fun CrTxeField() -> RegField {
+		RegField.New(RP2040_UART_CR, 8u32, 1u32)
+	}
+
+	pub fun CrRxeField() -> RegField {
+		RegField.New(RP2040_UART_CR, 9u32, 1u32)
+	}
+
+	pub fun Dr(self) -> Reg32 {
+		Rp2040Uart.DrDesc().At(self.base)
+	}
+
+	pub fun Fr(self) -> Reg32 {
+		Rp2040Uart.FrDesc().At(self.base)
+	}
+
+	pub fun Ibrd(self) -> Reg32 {
+		Rp2040Uart.IbrdDesc().At(self.base)
+	}
+
+	pub fun Fbrd(self) -> Reg32 {
+		Rp2040Uart.FbrdDesc().At(self.base)
+	}
+
+	pub fun LcrH(self) -> Reg32 {
+		Rp2040Uart.LcrHDesc().At(self.base)
+	}
+
+	pub fun Cr(self) -> Reg32 {
+		Rp2040Uart.CrDesc().At(self.base)
+	}
+
+	/// Computes PL011 `IBRD` (`1..=65535`) and `FBRD` (`0..=63`) following the RP2040 Datasheet Section 4.2.7 formula.
+
+	pub fun ComputeBaudDiv(clkPeriHz: U32, baudRate: U32) -> Result[Rp2040BaudDiv, HalError] {
+		if clkPeriHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
+		let div = 8u64 * clkPeriHz as U64 / baudRate as U64
+		var ibrd = div >> 7u64
+		var fbrd = ((div & 0x7Fu64) + 1u64) / 2u64
+		if fbrd >= RP2040_UART_FBRD_SCALE {
+			ibrd += 1u64
+			fbrd = 0u64
+		}
+		if ibrd == 0u64 || ibrd > RP2040_UART_IBRD_MAX { return .Err(.InvalidConfig) }
+		.Ok(Rp2040BaudDiv{ ibrd: ibrd as U32; fbrd: fbrd as U32 })
+	}
+
+	/// Disables UART, programs `IBRD`/`FBRD`, configures 8N1 + FIFO (`LCR_H`), and enables `UARTEN | TXE | RXE` while preserving unrelated `CR` bits.
+
+	pub fun Init(self, clkPeriHz: U32, baudRate: U32) -> Result[Unit, HalError] {
+		let d = match Rp2040Uart.ComputeBaudDiv(clkPeriHz, baudRate) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		// SAFETY: `self.base` is a valid PL011 UART bank and `d` is range-checked; updates baud, frame, and enable fields.
+		unsafe {
+			Rp2040Uart.CrUartenField().Write(self.base, 0u32)
+			self.Ibrd().Write(d.ibrd)
+			self.Fbrd().Write(d.fbrd)
+			Rp2040Uart.LcrHParityField().Write(self.base, 0u32)
+			Rp2040Uart.LcrHWlenField().Write(self.base, 3u32)
+			Rp2040Uart.LcrHFenField().Write(self.base, 1u32)
+			Rp2040Uart.CrUartenField().Write(self.base, 1u32)
+			Rp2040Uart.CrTxeField().Write(self.base, 1u32)
+			Rp2040Uart.CrRxeField().Write(self.base, 1u32)
+		}
+		.Ok(.())
+	}
+}
+
+def Rp2040Uart: SerialTx {
+	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
+		// SAFETY: `self.base` is a valid PL011 UART bank; reads `UARTFR.TXFF`.
+		if unsafe { self.Fr().TestBits(RP2040_UART_FR_TXFF) } { return .Ok(false) }
+		// SAFETY: `self.base` is a valid PL011 UART bank and TX FIFO is not full.
+		unsafe {
+			self.Dr().Write(b as U32)
+		}
+		.Ok(true)
+	}
+
+	pub fun WriteByte(var self, b: U8) -> Result[Unit, HalError] {
+		// SAFETY: `self.base` is a valid PL011 UART bank; polls `UARTFR.TXFF` clear.
+		match unsafe { self.Fr().WaitBitsClear(RP2040_UART_FR_TXFF, self.pollLimit) } {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		// SAFETY: `self.base` is a valid PL011 UART bank and TX FIFO is not full.
+		unsafe {
+			self.Dr().Write(b as U32)
+		}
+		.Ok(.())
+	}
+
+	pub fun Flush(var self) -> Result[Unit, HalError] {
+		// SAFETY: `self.base` is a valid PL011 UART bank; polls `UARTFR.BUSY` clear.
+		unsafe {
+			self.Fr().WaitBitsClear(RP2040_UART_FR_BUSY, self.pollLimit)
+		}
+	}
+}
+
+def Rp2040Uart: SerialRx {
+	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
+		// SAFETY: `self.base` is a valid PL011 UART bank; reads `UARTFR.RXFE`.
+		if unsafe { self.Fr().TestBits(RP2040_UART_FR_RXFE) } { return .Ok(.None) }
+		// SAFETY: `self.base` is a valid PL011 UART bank and RX FIFO is not empty.
+		let dr = unsafe { self.Dr().Read() }
+		if dr & RP2040_UART_DR_OE != 0u32 { return .Err(.Overrun) }
+		.Ok(.Some((dr & 0xFFu32) as U8))
+	}
+
+	pub fun ReadByte(var self) -> Result[U8, HalError] {
+		var i: U32 = 0u32
+		for i <= self.pollLimit {
+			// SAFETY: `self.base` is a valid PL011 UART bank; reads `UARTFR.RXFE`.
+			if !(unsafe { self.Fr().TestBits(RP2040_UART_FR_RXFE) }) {
+				// SAFETY: `self.base` is a valid PL011 UART bank and RX FIFO is not empty.
+				let dr = unsafe { self.Dr().Read() }
+				if dr & RP2040_UART_DR_OE != 0u32 { return .Err(.Overrun) }
+				return .Ok((dr & 0xFFu32) as U8)
+			}
+			if i == self.pollLimit { break }
+			arch.SpinHint()
+			i += 1u32
+		}
+		.Err(.Timeout)
+	}
+}

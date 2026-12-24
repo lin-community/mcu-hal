@@ -1,0 +1,270 @@
+//! ESP32-C3 (RISC-V 32IMC) bare-metal UART0/1 peripheral driver.
+//! Register map follows Espressif ESP32-C3 Technical Reference Manual (Section 25.6).
+@file:NoGC
+
+import core.arch
+
+pub const ESP32C3_UART0_BASE: USize = 0x60000000
+pub const ESP32C3_UART1_BASE: USize = 0x60010000
+pub const ESP32C3_UART_FIFO: USize = 0x0000
+pub const ESP32C3_UART_INT_RAW: USize = 0x0004
+pub const ESP32C3_UART_CLKDIV: USize = 0x0014
+pub const ESP32C3_UART_STATUS: USize = 0x001C
+pub const ESP32C3_UART_CONF0: USize = 0x0020
+pub const ESP32C3_UART_CONF1: USize = 0x0024
+pub const ESP32C3_UART_DATE: USize = 0x007C
+pub const ESP32C3_UART_ID: USize = 0x0080
+pub const ESP32C3_UART_FIFO_DEPTH: U32 = 128u32
+pub const ESP32C3_UART_CLKDIV_FRAG_SHIFT: U32 = 20u32
+pub const ESP32C3_UART_CLKDIV_INT_MASK: U32 = 0x0FFFu32
+pub const ESP32C3_UART_CLKDIV_INT_MAX: U64 = 0x0FFFu64
+pub const ESP32C3_UART_STATUS_RXFIFO_SHIFT: U32 = 0u32
+pub const ESP32C3_UART_STATUS_TXFIFO_SHIFT: U32 = 16u32
+pub const ESP32C3_UART_STATUS_FIFO_WIDTH: U32 = 10u32
+// UART_CONF0 bit layout (ESP32-C3 TRM Section 25.6 / ESP-IDF esp32c3 uart_reg.h):
+// [0] PARITY, [1] PARITY_EN, [3:2] BIT_NUM (3 = 8 data bits), [5:4] STOP_BIT_NUM (1 = 1 stop bit).
+// TXD_BRK is bit 8 and IRDA controls are bits [16:9], so they are outside the frame fields.
+pub const ESP32C3_UART_CONF0_PARITY: U32 = 1u32 << 0u32
+pub const ESP32C3_UART_CONF0_PARITY_EN: U32 = 1u32 << 1u32
+pub const ESP32C3_UART_CONF0_BIT_NUM_SHIFT: U32 = 2u32
+pub const ESP32C3_UART_CONF0_BIT_NUM_8: U32 = 3u32 << 2u32
+pub const ESP32C3_UART_CONF0_STOP_BIT_SHIFT: U32 = 4u32
+pub const ESP32C3_UART_CONF0_STOP_BIT_1: U32 = 1u32 << 4u32
+pub const ESP32C3_UART_CONF0_FRAME_MASK: U32 = 0x3Fu32
+pub const ESP32C3_UART_CONF0_8N1: U32 = ESP32C3_UART_CONF0_BIT_NUM_8 | ESP32C3_UART_CONF0_STOP_BIT_1
+pub const ESP32C3_UART_CONF0_TXD_BRK: U32 = 1u32 << 8u32
+pub const ESP32C3_UART_CONF0_IRDA_DPLX: U32 = 1u32 << 9u32
+pub const ESP32C3_UART_CONF0_IRDA_TX_EN: U32 = 1u32 << 10u32
+pub const ESP32C3_UART_CONF0_MEM_CLK_EN: U32 = 1u32 << 28u32
+pub const ESP32C3_UART_ID_REG_UPDATE: U32 = 1u32 << 31u32
+
+pub struct Esp32c3Uart {
+	base: USize
+	pub pollLimit: U32
+}
+
+def Esp32c3Uart {
+	/// ESP32-C3 UART0 / UART1 controller.
+
+	pub fun Uart0() -> Esp32c3Uart {
+		Esp32c3Uart{ base: ESP32C3_UART0_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Uart1() -> Esp32c3Uart {
+		Esp32c3Uart{ base: ESP32C3_UART1_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	// SAFETY: Caller must guarantee `base` points to a valid aligned ESP32-C3 UART register block.
+	pub unsafe fun FromBase(base: USize) -> Esp32c3Uart {
+		Esp32c3Uart{ base: base; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
+	}
+
+	pub fun WithPollLimit(self, limit: U32) -> Esp32c3Uart {
+		Esp32c3Uart{ base: self.base; pollLimit: limit }
+	}
+
+	/// Relative register descriptors for the UART register block (`FIFO`/`INT_RAW`/`CLKDIV`/`STATUS`/`CONF0`/`CONF1`/`DATE`/`ID`).
+
+	pub fun FifoDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_FIFO)
+	}
+
+	pub fun IntRawDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_INT_RAW)
+	}
+
+	pub fun ClkDivDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_CLKDIV)
+	}
+
+	pub fun StatusDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_STATUS)
+	}
+
+	pub fun Conf0Desc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_CONF0)
+	}
+
+	pub fun Conf1Desc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_CONF1)
+	}
+
+	pub fun DateDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_DATE)
+	}
+
+	pub fun IdDesc() -> RegDesc {
+		RegDesc.New(ESP32C3_UART_ID)
+	}
+
+	/// `UART_CLKDIV`, `UART_CONF0` frame fields, and `UART_ID.REG_UPDATE` bitfield descriptors.
+
+	pub fun ClkDivIntField() -> RegField {
+		RegField.New(ESP32C3_UART_CLKDIV, 0u32, 12u32)
+	}
+
+	pub fun ClkDivFragField() -> RegField {
+		RegField.New(ESP32C3_UART_CLKDIV, ESP32C3_UART_CLKDIV_FRAG_SHIFT, 4u32)
+	}
+
+	pub fun Conf0ParityField() -> RegField {
+		RegField.New(ESP32C3_UART_CONF0, 0u32, 1u32)
+	}
+
+	pub fun Conf0ParityEnField() -> RegField {
+		RegField.New(ESP32C3_UART_CONF0, 1u32, 1u32)
+	}
+
+	pub fun Conf0BitNumField() -> RegField {
+		RegField.New(ESP32C3_UART_CONF0, ESP32C3_UART_CONF0_BIT_NUM_SHIFT, 2u32)
+	}
+
+	pub fun Conf0StopBitField() -> RegField {
+		RegField.New(ESP32C3_UART_CONF0, ESP32C3_UART_CONF0_STOP_BIT_SHIFT, 2u32)
+	}
+
+	pub fun IdRegUpdateField() -> RegField {
+		RegField.New(ESP32C3_UART_ID, 31u32, 1u32)
+	}
+
+	pub fun Fifo(self) -> Reg32 {
+		Esp32c3Uart.FifoDesc().At(self.base)
+	}
+
+	pub fun ClkDiv(self) -> Reg32 {
+		Esp32c3Uart.ClkDivDesc().At(self.base)
+	}
+
+	pub fun Status(self) -> Reg32 {
+		Esp32c3Uart.StatusDesc().At(self.base)
+	}
+
+	pub fun Conf0(self) -> Reg32 {
+		Esp32c3Uart.Conf0Desc().At(self.base)
+	}
+
+	pub fun Id(self) -> Reg32 {
+		Esp32c3Uart.IdDesc().At(self.base)
+	}
+
+	/// Computes the packed `UART_CLKDIV_REG` value: `(frag << 20) | (intDiv & 0xFFF)` (ESP32-C3 TRM Section 25.6).
+
+	pub fun ComputeClkDiv(sclkHz: U32, baudRate: U32) -> Result[U32, HalError] {
+		if sclkHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
+		var intDiv = sclkHz as U64 / baudRate as U64
+		let rem = sclkHz as U64 % baudRate as U64
+		var frag = (rem * 16u64 + baudRate as U64 / 2u64) / baudRate as U64
+		if frag >= 16u64 {
+			intDiv += 1u64
+			frag = 0u64
+		}
+		if intDiv == 0u64 || intDiv > ESP32C3_UART_CLKDIV_INT_MAX {
+			return .Err(.InvalidConfig)
+		}
+		.Ok(frag as U32 << ESP32C3_UART_CLKDIV_FRAG_SHIFT | intDiv as U32 & ESP32C3_UART_CLKDIV_INT_MASK)
+	}
+
+	/// Returns the number of bytes currently waiting in the RX FIFO (`STATUS[9:0]`).
+
+	pub fun RxFifoCount(self) -> U32 {
+		// SAFETY: `self.base` targets a valid ESP32-C3 UART register block; reads `UART_STATUS.RXFIFO_CNT`.
+		unsafe {
+			self.Status().ReadField(ESP32C3_UART_STATUS_RXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
+		}
+	}
+
+	/// Returns the number of bytes currently queued in the TX FIFO (`STATUS[25:16]`).
+
+	pub fun TxFifoCount(self) -> U32 {
+		// SAFETY: `self.base` targets a valid ESP32-C3 UART register block; reads `UART_STATUS.TXFIFO_CNT`.
+		unsafe {
+			self.Status().ReadField(ESP32C3_UART_STATUS_TXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
+		}
+	}
+
+	/// Configures 8N1 framing (`UART_CONF0` frame fields) and baud divider while preserving unrelated `CONF0` control bits, then latches via `UART_ID.REG_UPDATE` (offset `0x80`, bit 31).
+
+	pub fun Init(self, sclkHz: U32, baudRate: U32) -> Result[Unit, HalError] {
+		let clkDiv = match Esp32c3Uart.ComputeClkDiv(sclkHz, baudRate) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		// SAFETY: `self.base` is a valid UART bank and `clkDiv` is range-checked; updates only documented frame/latch fields.
+		unsafe {
+			self.ClkDiv().Write(clkDiv)
+			Esp32c3Uart.Conf0ParityField().Write(self.base, 0u32)
+			Esp32c3Uart.Conf0ParityEnField().Write(self.base, 0u32)
+			Esp32c3Uart.Conf0BitNumField().Write(self.base, 3u32)
+			Esp32c3Uart.Conf0StopBitField().Write(self.base, 1u32)
+			Esp32c3Uart.IdRegUpdateField().Write(self.base, 1u32)
+		}
+		.Ok(.())
+	}
+}
+
+def Esp32c3Uart: SerialTx {
+	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
+		if self.TxFifoCount() >= ESP32C3_UART_FIFO_DEPTH { return .Ok(false) }
+		// SAFETY: `self.base` is a valid UART bank and TX FIFO has available capacity.
+		unsafe {
+			self.Fifo().Write(b as U32)
+		}
+		.Ok(true)
+	}
+
+	pub fun WriteByte(var self, b: U8) -> Result[Unit, HalError] {
+		var i: U32 = 0u32
+		for i <= self.pollLimit {
+			if self.TxFifoCount() < ESP32C3_UART_FIFO_DEPTH {
+				// SAFETY: `self.base` is a valid UART bank and TX FIFO has available capacity.
+				unsafe {
+					self.Fifo().Write(b as U32)
+				}
+				return .Ok(.())
+			}
+			if i == self.pollLimit { break }
+			arch.SpinHint()
+			i += 1u32
+		}
+		.Err(.Timeout)
+	}
+
+	pub fun Flush(var self) -> Result[Unit, HalError] {
+		var i: U32 = 0u32
+		for i <= self.pollLimit {
+			if self.TxFifoCount() == 0u32 { return .Ok(.()) }
+			if i == self.pollLimit { break }
+			arch.SpinHint()
+			i += 1u32
+		}
+		.Err(.Timeout)
+	}
+}
+
+def Esp32c3Uart: SerialRx {
+	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
+		if self.RxFifoCount() == 0u32 { return .Ok(.None) }
+		// SAFETY: `self.base` is a valid UART bank and RX FIFO has at least one byte.
+		let raw = unsafe { self.Fifo().Read() }
+		.Ok(.Some((raw & 0xFFu32) as U8))
+	}
+
+	pub fun ReadByte(var self) -> Result[U8, HalError] {
+		var i: U32 = 0u32
+		for i <= self.pollLimit {
+			if self.RxFifoCount() > 0u32 {
+				// SAFETY: `self.base` is a valid UART bank and RX FIFO has at least one byte.
+				let raw = unsafe { self.Fifo().Read() }
+				return .Ok((raw & 0xFFu32) as U8)
+			}
+			if i == self.pollLimit { break }
+			arch.SpinHint()
+			i += 1u32
+		}
+		.Err(.Timeout)
+	}
+}

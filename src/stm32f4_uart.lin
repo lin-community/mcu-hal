@@ -1,0 +1,240 @@
+//! STM32F4 (ARM Cortex-M4) bare-metal USART1/2/6 peripheral driver.
+//! Register map follows STMicroelectronics RM0368 / RM0090 (Section 19.6).
+@file:NoGC
+
+import core.arch
+
+pub const STM32F4_USART1_BASE: USize = 0x40011000
+pub const STM32F4_USART2_BASE: USize = 0x40004400
+pub const STM32F4_USART6_BASE: USize = 0x40011400
+pub const STM32F4_USART_SR: USize = 0x00
+pub const STM32F4_USART_DR: USize = 0x04
+pub const STM32F4_USART_BRR: USize = 0x08
+pub const STM32F4_USART_CR1: USize = 0x0C
+pub const STM32F4_USART_CR2: USize = 0x10
+pub const STM32F4_USART_CR3: USize = 0x14
+pub const STM32F4_USART_SR_ORE: U32 = 1u32 << 3u32
+pub const STM32F4_USART_SR_RXNE: U32 = 1u32 << 5u32
+pub const STM32F4_USART_SR_TC: U32 = 1u32 << 6u32
+pub const STM32F4_USART_SR_TXE: U32 = 1u32 << 7u32
+pub const STM32F4_USART_CR1_RE: U32 = 1u32 << 2u32
+pub const STM32F4_USART_CR1_TE: U32 = 1u32 << 3u32
+pub const STM32F4_USART_CR1_RXNEIE: U32 = 1u32 << 5u32
+pub const STM32F4_USART_CR1_PCE: U32 = 1u32 << 10u32
+pub const STM32F4_USART_CR1_M: U32 = 1u32 << 12u32
+pub const STM32F4_USART_CR1_UE: U32 = 1u32 << 13u32
+pub const STM32F4_USART_CR1_OVER8: U32 = 1u32 << 15u32
+pub const STM32F4_USART_CR2_STOP_MASK: U32 = 0x3u32 << 12u32
+pub const STM32F4_USART_CR2_STOP_1: U32 = 0u32 << 12u32
+pub const STM32F4_USART_BRR_MIN: U64 = 16u64
+pub const STM32F4_USART_BRR_MAX: U64 = 0xFFFFu64
+
+pub struct Stm32f4Usart {
+	base: USize
+	pub pollLimit: U32
+}
+
+def Stm32f4Usart {
+	/// STM32F4 USART1 / USART2 / USART6 driver (16x oversampling, 8N1).
+
+	pub fun Usart1() -> Stm32f4Usart {
+		Stm32f4Usart{ base: STM32F4_USART1_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Usart2() -> Stm32f4Usart {
+		Stm32f4Usart{ base: STM32F4_USART2_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Usart6() -> Stm32f4Usart {
+		Stm32f4Usart{ base: STM32F4_USART6_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	// SAFETY: Caller must guarantee `base` points to a valid aligned STM32F4 USART register block.
+	pub unsafe fun FromBase(base: USize) -> Stm32f4Usart {
+		Stm32f4Usart{ base: base; pollLimit: HAL_DEFAULT_POLL_LIMIT }
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
+	}
+
+	pub fun WithPollLimit(self, limit: U32) -> Stm32f4Usart {
+		Stm32f4Usart{ base: self.base; pollLimit: limit }
+	}
+
+	/// Relative register descriptors for the USART register block (`SR`/`DR`/`BRR`/`CR1`/`CR2`/`CR3`).
+
+	pub fun SrDesc() -> RegDesc {
+		RegDesc.New(STM32F4_USART_SR)
+	}
+
+	pub fun DrDesc() -> RegDesc {
+		RegDesc.New(STM32F4_USART_DR)
+	}
+
+	pub fun BrrDesc() -> RegDesc {
+		RegDesc.New(STM32F4_USART_BRR)
+	}
+
+	pub fun Cr1Desc() -> RegDesc {
+		RegDesc.New(STM32F4_USART_CR1)
+	}
+
+	pub fun Cr2Desc() -> RegDesc {
+		RegDesc.New(STM32F4_USART_CR2)
+	}
+
+	pub fun Cr3Desc() -> RegDesc {
+		RegDesc.New(STM32F4_USART_CR3)
+	}
+
+	/// `USART_CR1` bitfield descriptors (`RE`, `TE`, `UE`, `M`, `PCE`, `OVER8`) and `USART_CR2.STOP[13:12]`.
+
+	pub fun Cr1ReField() -> RegField {
+		RegField.New(STM32F4_USART_CR1, 2u32, 1u32)
+	}
+
+	pub fun Cr1TeField() -> RegField {
+		RegField.New(STM32F4_USART_CR1, 3u32, 1u32)
+	}
+
+	pub fun Cr1UeField() -> RegField {
+		RegField.New(STM32F4_USART_CR1, 13u32, 1u32)
+	}
+
+	pub fun Cr1MField() -> RegField {
+		RegField.New(STM32F4_USART_CR1, 12u32, 1u32)
+	}
+
+	pub fun Cr1PceField() -> RegField {
+		RegField.New(STM32F4_USART_CR1, 10u32, 1u32)
+	}
+
+	pub fun Cr1Over8Field() -> RegField {
+		RegField.New(STM32F4_USART_CR1, 15u32, 1u32)
+	}
+
+	pub fun Cr2StopField() -> RegField {
+		RegField.New(STM32F4_USART_CR2, 12u32, 2u32)
+	}
+
+	pub fun Sr(self) -> Reg32 {
+		Stm32f4Usart.SrDesc().At(self.base)
+	}
+
+	pub fun Dr(self) -> Reg32 {
+		Stm32f4Usart.DrDesc().At(self.base)
+	}
+
+	pub fun Brr(self) -> Reg32 {
+		Stm32f4Usart.BrrDesc().At(self.base)
+	}
+
+	pub fun Cr1(self) -> Reg32 {
+		Stm32f4Usart.Cr1Desc().At(self.base)
+	}
+
+	pub fun Cr2(self) -> Reg32 {
+		Stm32f4Usart.Cr2Desc().At(self.base)
+	}
+
+	pub fun Cr3(self) -> Reg32 {
+		Stm32f4Usart.Cr3Desc().At(self.base)
+	}
+
+	/// Computes the 16-bit `USART_BRR` value for OVER8=0 (`round(pclkHz / baudRate)`, RM0368 Section 19.3.4).
+
+	pub fun ComputeBrr(pclkHz: U32, baudRate: U32) -> Result[U32, HalError] {
+		if pclkHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
+		let brr = (pclkHz as U64 + baudRate as U64 / 2u64) / baudRate as U64
+		if brr < STM32F4_USART_BRR_MIN || brr > STM32F4_USART_BRR_MAX {
+			return .Err(.InvalidConfig)
+		}
+		.Ok(brr as U32)
+	}
+
+	/// Configures 8N1 baud rate (`BRR`), clears `CR2.STOP[13:12]` for 1 stop bit, and enables `UE | TE | RE` in `CR1` while preserving unrelated control bits.
+
+	pub fun Init(self, pclkHz: U32, baudRate: U32) -> Result[Unit, HalError] {
+		let brr = match Stm32f4Usart.ComputeBrr(pclkHz, baudRate) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		// SAFETY: `self.base` is a valid USART bank and `brr` is range-checked; updates baud, frame, and enable fields.
+		unsafe {
+			Stm32f4Usart.Cr1UeField().Write(self.base, 0u32)
+			self.Brr().Write(brr)
+			// RM0368/RM0090 Section 19.6.4: CR2.STOP[13:12] = 00 selects 1 stop bit.
+			Stm32f4Usart.Cr2StopField().Write(self.base, 0u32)
+			Stm32f4Usart.Cr1Over8Field().Write(self.base, 0u32)
+			Stm32f4Usart.Cr1MField().Write(self.base, 0u32)
+			Stm32f4Usart.Cr1PceField().Write(self.base, 0u32)
+			Stm32f4Usart.Cr1UeField().Write(self.base, 1u32)
+			Stm32f4Usart.Cr1TeField().Write(self.base, 1u32)
+			Stm32f4Usart.Cr1ReField().Write(self.base, 1u32)
+		}
+		.Ok(.())
+	}
+}
+
+def Stm32f4Usart: SerialTx {
+	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
+		// SAFETY: `self.base` is a valid USART bank; reads `USART_SR.TXE`.
+		if !(unsafe { self.Sr().TestBits(STM32F4_USART_SR_TXE) }) { return .Ok(false) }
+		// SAFETY: `self.base` is a valid USART bank and `TXE` is set.
+		unsafe {
+			self.Dr().Write(b as U32)
+		}
+		.Ok(true)
+	}
+
+	pub fun WriteByte(var self, b: U8) -> Result[Unit, HalError] {
+		// SAFETY: `self.base` is a valid USART bank; polls `USART_SR.TXE`.
+		match unsafe { self.Sr().WaitBitsSet(STM32F4_USART_SR_TXE, self.pollLimit) } {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		// SAFETY: `self.base` is a valid USART bank and `TXE` is set.
+		unsafe {
+			self.Dr().Write(b as U32)
+		}
+		.Ok(.())
+	}
+
+	pub fun Flush(var self) -> Result[Unit, HalError] {
+		// SAFETY: `self.base` is a valid USART bank; polls `USART_SR.TC`.
+		unsafe {
+			self.Sr().WaitBitsSet(STM32F4_USART_SR_TC, self.pollLimit)
+		}
+	}
+}
+
+def Stm32f4Usart: SerialRx {
+	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
+		// SAFETY: `self.base` is a valid USART bank; reads `USART_SR`.
+		let sr = unsafe { self.Sr().Read() }
+		if sr & STM32F4_USART_SR_ORE != 0u32 { return .Err(.Overrun) }
+		if sr & STM32F4_USART_SR_RXNE == 0u32 { return .Ok(.None) }
+		// SAFETY: `self.base` is a valid USART bank and `RXNE` is set.
+		let raw = unsafe { self.Dr().Read() }
+		.Ok(.Some((raw & 0xFFu32) as U8))
+	}
+
+	pub fun ReadByte(var self) -> Result[U8, HalError] {
+		var i: U32 = 0u32
+		for i <= self.pollLimit {
+			// SAFETY: `self.base` is a valid USART bank; reads `USART_SR`.
+			let sr = unsafe { self.Sr().Read() }
+			if sr & STM32F4_USART_SR_ORE != 0u32 { return .Err(.Overrun) }
+			if sr & STM32F4_USART_SR_RXNE != 0u32 {
+				// SAFETY: `self.base` is a valid USART bank and `RXNE` is set.
+				let raw = unsafe { self.Dr().Read() }
+				return .Ok((raw & 0xFFu32) as U8)
+			}
+			if i == self.pollLimit { break }
+			arch.SpinHint()
+			i += 1u32
+		}
+		.Err(.Timeout)
+	}
+}

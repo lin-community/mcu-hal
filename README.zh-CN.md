@@ -14,17 +14,17 @@
   - Volatile 寄存器封装：`Reg32`（`base + offset`）基于 `core.mmio.Reg32` 实现，提供 `Read`、`Write`、`SetBits`、`ClearBits`、`ModifyBits`、`ReadField`、`WriteField`、`TestBits`、`WaitBitsSet`、`WaitBitsClear`，并提供 `FromPtr` 以支持宿主机模拟内存单元测试。
   - 可复用寄存器描述符：`RegDesc`（相对于任意外设基址的 `offset`）与 `RegField`（`offset`、`shift`、`width`）配合 `Mask`/`Read`/`Write`；UART 驱动暴露 `*Desc()` 与位域辅助函数，在 `Init` 中使用并在宿主机测试中验证。
   - 零 GC 泛型辅助函数：`SerialWriteSlice`、`SerialWriteStr`、`SerialWritePtr`、`PulseOutput`、`SetPwmPercent`、`SpinDelay`。
-- **STM32F4 驱动（`src/stm32f4.lin`，ARM Cortex-M4，RM0368 / RM0090）**：
+- **STM32F4 驱动（`src/stm32f4.lin`、`src/stm32f4_uart.lin`、`src/stm32f4_timer.lin`，ARM Cortex-M4，RM0368 / RM0090）**：
   - `Stm32f4Rcc`（`0x40023800`：`AHB1ENR` / `APB1ENR` / `APB2ENR`）。
   - `Stm32f4Pin`（`GPIOA`–`GPIOH`，`0x40020000 + 0x400 * port`：`MODER` / `OTYPER` / `OSPEEDR` / `PUPDR` / `IDR` / `ODR` / `BSRR` / `AFRL` / `AFRH`）。
   - `Stm32f4Usart`（`USART1` / `USART2` / `USART6`，支持 `BRR` 波特率计算，`SR` / `DR` / `CR1` / `CR2` / `CR3`；`Init` 使用 `RegField` 描述符配置 `CR1`（`UE`/`TE`/`RE`/`M`/`PCE`/`OVER8`）并按 RM0368/RM0090 第 19.6.4 节清除 `CR2.STOP[13:12]`）。
   - `Stm32f4PwmChannel`（`TIM2`–`TIM5`，自动计算 `PSC`/`ARR` 时序并配置 `CCR1`–`CCR4`）。
   - `Stm32f4SysTick`（`0xE000E010`：`CSR` / `RVR` / `CVR`）。
-- **ESP32-C3 驱动（`src/esp32c3.lin`，RISC-V 32IMC）**：
+- **ESP32-C3 驱动（`src/esp32c3.lin`、`src/esp32c3_uart.lin`、`src/esp32c3_timg.lin`，RISC-V 32IMC）**：
   - `Esp32c3Pin`（`GPIO` `0x60004000`：`OUT` / `OUT_W1TS` / `OUT_W1TC` / `ENABLE` / `ENABLE_W1TS` / `ENABLE_W1TC` / `IN`，以及 `IO_MUX` `0x60009000`）。
   - `Esp32c3Uart`（`UART0` `0x60000000` / `UART1` `0x60010000`：`FIFO` / `STATUS` / `CLKDIV` 分数分频器 / `CONF0` / `ID`；`Init` 使用 `RegDesc`/`RegField` 辅助函数配置 `CLKDIV`、`CONF0` 帧格式位域与 `ID.REG_UPDATE`；按 ESP32-C3 TRM 第 25.6 节与 ESP-IDF `soc/esp32c3/include/soc/uart_reg.h`，`UART_ID` 位于偏移 `0x80`，`UART_DATE` 位于偏移 `0x7C`）。
   - `Esp32c3Timg`（`TIMG0` `0x6001F000` / `TIMG1` `0x60020000`：54 位 Timer0 与 MWDT 看门狗关闭/喂狗）。
-- **RP2040 驱动（`src/rp2040.lin`，ARM Cortex-M0+ / Raspberry Pi Pico）**：
+- **RP2040 驱动（`src/rp2040.lin`、`src/rp2040_uart.lin`、`src/rp2040_pwm.lin`，ARM Cortex-M0+ / Raspberry Pi Pico）**：
   - `Rp2040Resets`（`0x4000C000`：`RESET` / `RESET_DONE`）。
   - `Rp2040Pin`（`SIO` `0xD0000000` 原子 `SET`/`CLR`/`XOR` + `IO_BANK0` `0x40014000` `GPIOx_CTRL` `FUNCSEL`）。
   - `Rp2040Uart`（PL011 `UART0` `0x40034000` / `UART1` `0x40038000`：`DR` / `FR` / `IBRD` / `FBRD` / `LCR_H` / `CR`；`Init` 使用 `RegDesc`/`RegField` 辅助函数配置 `IBRD`/`FBRD`、`LCR_H` 校验/WLEN/FEN 位域与 `CR` 使能位）。

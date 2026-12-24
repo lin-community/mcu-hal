@@ -1,0 +1,168 @@
+//! RP2040 (ARM Cortex-M0+ / Raspberry Pi Pico) bare-metal PWM slice driver.
+//! Register map follows Raspberry Pi RP2040 Datasheet (Section 4.5.3).
+@file:NoGC
+
+pub const RP2040_PWM_BASE: USize = 0x40050000
+pub const RP2040_PWM_SLICE_STRIDE: USize = 0x14
+pub const RP2040_PWM_CSR: USize = 0x00
+pub const RP2040_PWM_DIV: USize = 0x04
+pub const RP2040_PWM_CTR: USize = 0x08
+pub const RP2040_PWM_CC: USize = 0x0C
+pub const RP2040_PWM_TOP: USize = 0x10
+pub const RP2040_PWM_CSR_EN: U32 = 1u32 << 0u32
+pub const RP2040_PWM_MAX_SLICE: U8 = 7u8
+pub const RP2040_PWM_DIV_INT_SHIFT: U32 = 4u32
+pub const RP2040_PWM_DIV_MAX_FRAC: U8 = 15u8
+pub const RP2040_PWM_CC_CHB_SHIFT: U32 = 16u32
+
+pub struct Rp2040PwmTiming {
+	pub divInt: U8
+	pub top: U16
+}
+
+/// Calculated RP2040 PWM integer clock divider (`divInt` in `1..=255`) and wrap value (`top`).
+
+/// Computes optimal `divInt` and `TOP` for a target RP2040 PWM frequency (RP2040 Datasheet Section 4.5.2.6).
+pub fun Rp2040ComputePwmTiming(sysClkHz: U32, pwmFreqHz: U32) -> Result[Rp2040PwmTiming, HalError] {
+	if sysClkHz == 0u32 || pwmFreqHz == 0u32 { return .Err(.InvalidConfig) }
+	let totalTicks = sysClkHz as U64 / pwmFreqHz as U64
+	if totalTicks < 2u64 { return .Err(.InvalidConfig) }
+	let divInt = (totalTicks - 1u64) / 65536u64 + 1u64
+	if divInt > 255u64 { return .Err(.InvalidConfig) }
+	let top = totalTicks / divInt - 1u64
+	if top == 0u64 || top > 65535u64 { return .Err(.InvalidConfig) }
+	.Ok(Rp2040PwmTiming{ divInt: divInt as U8; top: top as U16 })
+}
+
+pub struct Rp2040PwmChannel {
+	base: USize
+	pub slice: U8
+	pub isChannelB: Bool
+	pub top: U16
+}
+
+def Rp2040PwmChannel {
+	/// RP2040 PWM slice channel (`slice` in `0..=7`, Channel A or B).
+
+	pub fun New(slice: U8, isChannelB: Bool) -> Rp2040PwmChannel {
+		Rp2040PwmChannel{
+			base: RP2040_PWM_BASE
+			slice: slice
+			isChannelB: isChannelB
+			top: 0u16
+		}
+	}
+
+	/// Maps an RP2040 GPIO pin (`0..=29`) to its hardware PWM slice `(pin >> 1) & 7` and channel (`pin & 1 == 1`).
+
+	pub fun ForPin(pin: U8) -> Rp2040PwmChannel {
+		Rp2040PwmChannel{
+			base: RP2040_PWM_BASE
+			slice: pin >> 1u8 & 7u8
+			isChannelB: pin & 1u8 != 0u8
+			top: 0u16
+		}
+	}
+
+	// SAFETY: Caller must guarantee `base` points to a valid aligned RP2040 PWM register block.
+	pub unsafe fun FromBase(base: USize, slice: U8, isChannelB: Bool) -> Rp2040PwmChannel {
+		Rp2040PwmChannel{
+			base: base
+			slice: slice
+			isChannelB: isChannelB
+			top: 0u16
+		}
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
+	}
+
+	fun SliceOffset(self) -> USize {
+		self.slice as USize * RP2040_PWM_SLICE_STRIDE
+	}
+
+	pub fun Csr(self) -> Reg32 {
+		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_CSR)
+	}
+
+	pub fun Div(self) -> Reg32 {
+		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_DIV)
+	}
+
+	pub fun Ctr(self) -> Reg32 {
+		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_CTR)
+	}
+
+	pub fun Cc(self) -> Reg32 {
+		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_CC)
+	}
+
+	pub fun TopReg(self) -> Reg32 {
+		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_TOP)
+	}
+
+	/// Configures 8.4 clock divider (`divInt` in `1..=255`, `divFrac` in `0..=15`) and `TOP` wrap value.
+
+	pub fun Configure(var self, divInt: U8, divFrac: U8, top: U16) -> Result[Unit, HalError] {
+		if self.slice > RP2040_PWM_MAX_SLICE || divInt == 0u8 || divFrac > RP2040_PWM_DIV_MAX_FRAC || top == 0u16 {
+			return .Err(.InvalidConfig)
+		}
+		self.top = top
+		let divVal = divInt as U32 << RP2040_PWM_DIV_INT_SHIFT | divFrac as U32
+		// SAFETY: `self.slice` (`<= 7`) and timing fields are validated; writes slice `DIV`/`TOP`/`CTR`.
+		unsafe {
+			self.Div().Write(divVal)
+			self.TopReg().Write(top as U32)
+			self.Ctr().Write(0u32)
+		}
+		.Ok(.())
+	}
+
+	/// Computes `divInt` and `TOP` automatically for a target `pwmFreqHz` from `sysClkHz`.
+
+	pub fun ConfigureFreq(var self, sysClkHz: U32, pwmFreqHz: U32) -> Result[Unit, HalError] {
+		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
+		let timing = match Rp2040ComputePwmTiming(sysClkHz, pwmFreqHz) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		self.Configure(timing.divInt, 0u8, timing.top)
+	}
+}
+
+def Rp2040PwmChannel: PwmChannel {
+	pub fun Enable(var self) -> Result[Unit, HalError] {
+		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
+		// SAFETY: `self.slice` (`<= 7`) is validated; sets `CSR.EN` bit on valid PWM slice.
+		unsafe {
+			self.Csr().SetBits(RP2040_PWM_CSR_EN)
+		}
+		.Ok(.())
+	}
+
+	pub fun Disable(var self) -> Result[Unit, HalError] {
+		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
+		// SAFETY: `self.slice` (`<= 7`) is validated; clears `CSR.EN` bit on valid PWM slice.
+		unsafe {
+			self.Csr().ClearBits(RP2040_PWM_CSR_EN)
+		}
+		.Ok(.())
+	}
+
+	pub fun MaxDuty(self) -> U32 {
+		self.top as U32
+	}
+
+	pub fun SetDuty(var self, duty: U32) -> Result[Unit, HalError] {
+		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
+		let maxVal = self.top as U32
+		let clamped = if maxVal > 0u32 && duty > maxVal { maxVal } else { duty }
+		let shift: U32 = if self.isChannelB { RP2040_PWM_CC_CHB_SHIFT } else { 0u32 }
+		// SAFETY: `self.slice` (`<= 7`) is validated and `shift` is 0 or 16; updates half-word compare field in `CC`.
+		unsafe {
+			self.Cc().WriteField(shift, 16u32, clamped & 0xFFFFu32)
+		}
+		.Ok(.())
+	}
+}

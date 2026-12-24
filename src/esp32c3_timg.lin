@@ -1,0 +1,142 @@
+//! ESP32-C3 (RISC-V 32IMC) bare-metal TIMG0/1 54-bit Timer0 and MWDT Watchdog driver.
+//! Register map follows Espressif ESP32-C3 Technical Reference Manual (Section 11.5).
+@file:NoGC
+
+pub const ESP32C3_TIMG0_BASE: USize = 0x6001F000
+pub const ESP32C3_TIMG1_BASE: USize = 0x60020000
+pub const ESP32C3_TIMG_T0CONFIG: USize = 0x0000
+pub const ESP32C3_TIMG_T0LO: USize = 0x0004
+pub const ESP32C3_TIMG_T0HI: USize = 0x0008
+pub const ESP32C3_TIMG_T0UPDATE: USize = 0x000C
+pub const ESP32C3_TIMG_T0ALARMLO: USize = 0x0010
+pub const ESP32C3_TIMG_T0ALARMHI: USize = 0x0014
+pub const ESP32C3_TIMG_T0LOADLO: USize = 0x0018
+pub const ESP32C3_TIMG_T0LOADHI: USize = 0x001C
+pub const ESP32C3_TIMG_T0LOAD: USize = 0x0020
+pub const ESP32C3_TIMG_WDTCONFIG0: USize = 0x0048
+pub const ESP32C3_TIMG_WDTFEED: USize = 0x0060
+pub const ESP32C3_TIMG_WDTWPROTECT: USize = 0x0064
+pub const ESP32C3_TIMG_T0_ALARM_EN: U32 = 1u32 << 10u32
+pub const ESP32C3_TIMG_T0_DIVIDER_SHIFT: U32 = 13u32
+pub const ESP32C3_TIMG_T0_AUTORELOAD: U32 = 1u32 << 29u32
+pub const ESP32C3_TIMG_T0_INCREASE: U32 = 1u32 << 30u32
+pub const ESP32C3_TIMG_T0_EN: U32 = 1u32 << 31u32
+pub const ESP32C3_TIMG_WDT_EN: U32 = 1u32 << 31u32
+pub const ESP32C3_TIMG_WDT_WKEY: U32 = 0x50D83AA1u32
+pub const ESP32C3_TIMG_T0HI_MASK: U32 = 0x003FFFFFu32
+
+pub struct Esp32c3Timg {
+	base: USize
+}
+
+def Esp32c3Timg {
+	/// ESP32-C3 Timer Group (`TIMG0` / `TIMG1`) 54-bit Timer0 and MWDT Watchdog driver.
+
+	pub fun Timg0() -> Esp32c3Timg {
+		Esp32c3Timg{ base: ESP32C3_TIMG0_BASE }
+	}
+
+	pub fun Timg1() -> Esp32c3Timg {
+		Esp32c3Timg{ base: ESP32C3_TIMG1_BASE }
+	}
+
+	// SAFETY: Caller must guarantee `base` points to a valid aligned ESP32-C3 TIMG register block.
+	pub unsafe fun FromBase(base: USize) -> Esp32c3Timg {
+		Esp32c3Timg{ base: base }
+	}
+
+	pub fun Base(self) -> USize {
+		self.base
+	}
+
+	pub fun T0Config(self) -> Reg32 {
+		Reg32.New(self.base, ESP32C3_TIMG_T0CONFIG)
+	}
+
+	pub fun WdtConfig0(self) -> Reg32 {
+		Reg32.New(self.base, ESP32C3_TIMG_WDTCONFIG0)
+	}
+
+	pub fun WdtFeedReg(self) -> Reg32 {
+		Reg32.New(self.base, ESP32C3_TIMG_WDTFEED)
+	}
+
+	pub fun WdtProtect(self) -> Reg32 {
+		Reg32.New(self.base, ESP32C3_TIMG_WDTWPROTECT)
+	}
+
+	/// Configures Timer0 prescaler (`divider >= 2`, or `0` meaning `65536`), up-counting, and auto-reload.
+
+	pub fun ConfigureTimer0(self, divider: U16, autoReload: Bool) -> Result[Unit, HalError] {
+		if divider == 1u16 { return .Err(.InvalidConfig) }
+		let arBit = if autoReload { ESP32C3_TIMG_T0_AUTORELOAD } else { 0u32 }
+		let cfg = ESP32C3_TIMG_T0_INCREASE | arBit | divider as U32 << ESP32C3_TIMG_T0_DIVIDER_SHIFT
+		// SAFETY: `self.base` is a valid TIMG bank and `divider` is validated (`!= 1`); writes Timer0 config/reload registers.
+		unsafe {
+			self.T0Config().Write(cfg)
+			Reg32.New(self.base, ESP32C3_TIMG_T0LOADLO).Write(0u32)
+			Reg32.New(self.base, ESP32C3_TIMG_T0LOADHI).Write(0u32)
+			Reg32.New(self.base, ESP32C3_TIMG_T0LOAD).Write(1u32)
+		}
+		.Ok(.())
+	}
+
+	pub fun EnableTimer0(self) {
+		// SAFETY: `self.base` is a valid TIMG bank; sets `T0_EN` in `T0CONFIG`.
+		unsafe {
+			self.T0Config().SetBits(ESP32C3_TIMG_T0_EN)
+		}
+	}
+
+	pub fun DisableTimer0(self) {
+		// SAFETY: `self.base` is a valid TIMG bank; clears `T0_EN` in `T0CONFIG`.
+		unsafe {
+			self.T0Config().ClearBits(ESP32C3_TIMG_T0_EN)
+		}
+	}
+
+	/// Latches and reads the 54-bit Timer0 counter (`T0UPDATE` -> `T0LO` / `T0HI`, ESP32-C3 TRM Section 11.5).
+
+	pub fun ReadTimer0(self) -> U64 {
+		// SAFETY: `self.base` is a valid TIMG bank; latches counter via `T0UPDATE` before reading `T0LO`/`T0HI`.
+		unsafe {
+			Reg32.New(self.base, ESP32C3_TIMG_T0UPDATE).Write(1u32)
+			let lo = Reg32.New(self.base, ESP32C3_TIMG_T0LO).Read() as U64
+			let hi = (Reg32.New(self.base, ESP32C3_TIMG_T0HI).Read() & ESP32C3_TIMG_T0HI_MASK) as U64
+			hi << 32u64 | lo
+		}
+	}
+
+	/// Programs the 54-bit Timer0 alarm threshold and enables `T0_ALARM_EN`.
+
+	pub fun SetAlarm0(self, value: U64) {
+		// SAFETY: `self.base` is a valid TIMG bank; writes masked 54-bit alarm registers and sets `T0_ALARM_EN`.
+		unsafe {
+			Reg32.New(self.base, ESP32C3_TIMG_T0ALARMLO).Write((value & 0xFFFFFFFFu64) as U32)
+			Reg32.New(self.base, ESP32C3_TIMG_T0ALARMHI).Write((value >> 32u64 & ESP32C3_TIMG_T0HI_MASK as U64) as U32)
+			self.T0Config().SetBits(ESP32C3_TIMG_T0_ALARM_EN)
+		}
+	}
+
+	/// Unlocks write protection, disables the Main System Watchdog Timer (`WDT_EN = 0`), and re-locks protection.
+
+	pub fun DisableWatchdog(self) {
+		// SAFETY: `self.base` is a valid TIMG bank; unlocks MWDT protection, clears `WDT_EN`, and re-locks.
+		unsafe {
+			self.WdtProtect().Write(ESP32C3_TIMG_WDT_WKEY)
+			self.WdtConfig0().ClearBits(ESP32C3_TIMG_WDT_EN)
+			self.WdtProtect().Write(0u32)
+		}
+	}
+
+	/// Unlocks write protection, feeds the watchdog (`WDTFEED`), and re-locks protection.
+
+	pub fun FeedWatchdog(self) {
+		// SAFETY: `self.base` is a valid TIMG bank; unlocks MWDT protection, writes `WDTFEED`, and re-locks.
+		unsafe {
+			self.WdtProtect().Write(ESP32C3_TIMG_WDT_WKEY)
+			self.WdtFeedReg().Write(1u32)
+			self.WdtProtect().Write(0u32)
+		}
+	}
+}

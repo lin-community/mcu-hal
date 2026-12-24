@@ -1,17 +1,11 @@
-//! RP2040 (ARM Cortex-M0+ / Raspberry Pi Pico) bare-metal peripheral drivers:
-//! SIO GPIO, IO_BANK0, RESETS, PL011 UART0/1, and PWM slices.
-//! Register maps follow Raspberry Pi RP2040 Datasheet.
+//! RP2040 (ARM Cortex-M0+ / Raspberry Pi Pico) bare-metal RESETS, SIO GPIO, IO_BANK0, and PADS_BANK0 drivers.
+//! Register maps follow Raspberry Pi RP2040 Datasheet (Sections 2.3.1.7, 2.14.3, 2.19.6).
 @file:NoGC
-
-import core.arch
 
 pub const RP2040_SIO_BASE: USize = 0xD0000000
 pub const RP2040_IO_BANK0_BASE: USize = 0x40014000
 pub const RP2040_PADS_BANK0_BASE: USize = 0x4001C000
 pub const RP2040_RESETS_BASE: USize = 0x4000C000
-pub const RP2040_UART0_BASE: USize = 0x40034000
-pub const RP2040_UART1_BASE: USize = 0x40038000
-pub const RP2040_PWM_BASE: USize = 0x40050000
 pub const RP2040_MAX_GPIO: U8 = 29u8
 pub const RP2040_SIO_CPUID: USize = 0x000
 pub const RP2040_SIO_GPIO_IN: USize = 0x004
@@ -52,60 +46,19 @@ pub const RP2040_RESET_SPI0: U32 = 1u32 << 16u32
 pub const RP2040_RESET_SPI1: U32 = 1u32 << 17u32
 pub const RP2040_RESET_UART0: U32 = 1u32 << 22u32
 pub const RP2040_RESET_UART1: U32 = 1u32 << 23u32
-pub const RP2040_UART_DR: USize = 0x000
-pub const RP2040_UART_FR: USize = 0x018
-pub const RP2040_UART_IBRD: USize = 0x024
-pub const RP2040_UART_FBRD: USize = 0x028
-pub const RP2040_UART_LCR_H: USize = 0x02C
-pub const RP2040_UART_CR: USize = 0x030
-pub const RP2040_UART_DR_OE: U32 = 1u32 << 10u32
-pub const RP2040_UART_FR_BUSY: U32 = 1u32 << 3u32
-pub const RP2040_UART_FR_RXFE: U32 = 1u32 << 4u32
-pub const RP2040_UART_FR_TXFF: U32 = 1u32 << 5u32
-pub const RP2040_UART_LCR_H_FEN: U32 = 1u32 << 4u32
-pub const RP2040_UART_LCR_H_WLEN_8: U32 = 3u32 << 5u32
-pub const RP2040_UART_LCR_H_FRAME_MASK: U32 = 0x7Eu32
-pub const RP2040_UART_CR_UARTEN: U32 = 1u32 << 0u32
-pub const RP2040_UART_CR_LBE: U32 = 1u32 << 7u32
-pub const RP2040_UART_CR_TXE: U32 = 1u32 << 8u32
-pub const RP2040_UART_CR_RXE: U32 = 1u32 << 9u32
-pub const RP2040_PWM_SLICE_STRIDE: USize = 0x14
-pub const RP2040_PWM_CSR: USize = 0x00
-pub const RP2040_PWM_DIV: USize = 0x04
-pub const RP2040_PWM_CTR: USize = 0x08
-pub const RP2040_PWM_CC: USize = 0x0C
-pub const RP2040_PWM_TOP: USize = 0x10
-pub const RP2040_PWM_CSR_EN: U32 = 1u32 << 0u32
-pub const RP2040_PWM_MAX_SLICE: U8 = 7u8
-pub const RP2040_PWM_DIV_INT_SHIFT: U32 = 4u32
-pub const RP2040_PWM_DIV_MAX_FRAC: U8 = 15u8
-pub const RP2040_PWM_CC_CHB_SHIFT: U32 = 16u32
-pub const RP2040_UART_IBRD_MAX: U64 = 0xFFFFu64
-pub const RP2040_UART_FBRD_SCALE: U64 = 64u64
 
 pub struct Rp2040Resets {
 	base: USize
 }
 
 def Rp2040Resets {
-	// --- RP2040 Peripheral Base Addresses ---
-
-	// --- SIO Register Offsets (RP2040 Datasheet Section 2.3.1.7) ---
-
-	// --- IO_BANK0 Function Select Constants ---
-
-	// --- RESETS Register Offsets & Subsystem Bits (RP2040 Datasheet Section 2.14.3) ---
-
-	// --- PL011 UART Register Offsets & Flags (RP2040 Datasheet Section 4.2.8) ---
-
-	// --- PWM Slice Offsets (8 slices, 0x14 stride, RP2040 Datasheet Section 4.5.3) ---
-
 	/// RP2040 Subsystem Resets controller (`0x4000C000`).
 
 	pub fun New() -> Rp2040Resets {
 		Rp2040Resets{ base: RP2040_RESETS_BASE }
 	}
 
+	// SAFETY: Caller must guarantee `base` points to a valid aligned RP2040 RESETS register block.
 	pub unsafe fun FromBase(base: USize) -> Rp2040Resets {
 		Rp2040Resets{ base: base }
 	}
@@ -125,6 +78,7 @@ def Rp2040Resets {
 	/// Asserts reset on all subsystem bits present in `mask`.
 
 	pub fun AssertReset(self, mask: U32) {
+		// SAFETY: `self.base` is a valid RP2040 RESETS register block; sets requested reset bits.
 		unsafe {
 			self.ResetReg().SetBits(mask)
 		}
@@ -133,6 +87,7 @@ def Rp2040Resets {
 	/// Releases reset on all subsystem bits present in `mask`.
 
 	pub fun ReleaseReset(self, mask: U32) {
+		// SAFETY: `self.base` is a valid RP2040 RESETS register block; clears requested reset bits.
 		unsafe {
 			self.ResetReg().ClearBits(mask)
 		}
@@ -141,6 +96,7 @@ def Rp2040Resets {
 	/// Returns `true` when all subsystems in `mask` report ready in `RESET_DONE`.
 
 	pub fun IsResetDone(self, mask: U32) -> Bool {
+		// SAFETY: `self.base` is a valid RP2040 RESETS register block; reads `RESET_DONE`.
 		unsafe {
 			self.ResetDoneReg().TestBits(mask)
 		}
@@ -150,6 +106,7 @@ def Rp2040Resets {
 
 	pub fun UnresetBlockWait(self, mask: U32, maxPolls: U32) -> Result[Unit, HalError] {
 		self.ReleaseReset(mask)
+		// SAFETY: `self.base` is a valid RP2040 RESETS register block; polls `RESET_DONE` up to `maxPolls`.
 		unsafe {
 			self.ResetDoneReg().WaitBitsSet(mask, maxPolls)
 		}
@@ -176,6 +133,7 @@ def Rp2040Pin {
 	}
 
 	/// Creates a pin backed by custom SIO and IO_BANK0 bases, defaulting PADS_BANK0 to its standard hardware base.
+	// SAFETY: Caller must guarantee `sioBase` and `ioBank0Base` point to valid aligned register blocks.
 	pub unsafe fun FromBases(sioBase: USize, ioBank0Base: USize, pin: U8) -> Rp2040Pin {
 		Rp2040Pin{
 			sioBase: sioBase
@@ -187,6 +145,7 @@ def Rp2040Pin {
 
 	/// Constructs a pin backed by custom or mock SIO, IO_BANK0, and PADS_BANK0 register buffers.
 
+	// SAFETY: Caller must guarantee all three bases point to valid aligned register blocks (or 0 for `padsBank0Base`).
 	pub unsafe fun FromAllBases(sioBase: USize, ioBank0Base: USize, padsBank0Base: USize, pin: U8) -> Rp2040Pin {
 		Rp2040Pin{
 			sioBase: sioBase
@@ -198,6 +157,7 @@ def Rp2040Pin {
 
 	/// Returns a copy of this pin handle with a custom or mock `PADS_BANK0` base address.
 
+	// SAFETY: Caller must guarantee `padsBank0Base` is 0 or points to a valid aligned PADS_BANK0 register block.
 	pub unsafe fun WithPadsBase(self, padsBank0Base: USize) -> Rp2040Pin {
 		Rp2040Pin{
 			sioBase: self.sioBase
@@ -262,6 +222,7 @@ def Rp2040Pin {
 	pub fun SetFuncSel(self, funcSel: U8) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
 		if funcSel > RP2040_IO_BANK0_MAX_FUNCSEL { return .Err(.InvalidConfig) }
+		// SAFETY: `self.pin` (`<= 29`) and `funcSel` (`<= 31`) are validated; writes `GPIOx_CTRL.FUNCSEL`.
 		unsafe {
 			self.CtrlReg().WriteField(0u32, RP2040_IO_BANK0_FUNCSEL_WIDTH, funcSel as U32)
 		}
@@ -280,6 +241,7 @@ def Rp2040Pin {
 		if pullDown {
 			setMask = setMask | RP2040_PADS_GPIO_PDE
 		}
+		// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; updates `PUE`/`PDE` bits in `PADS_BANK0.GPIOx`.
 		unsafe {
 			self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, setMask)
 		}
@@ -299,6 +261,7 @@ def Rp2040Pin {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
+				// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; configures input pad and clears OE bit.
 				unsafe {
 					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE)
 					self.GpioOeClr().Write(mask)
@@ -310,6 +273,7 @@ def Rp2040Pin {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
+				// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; enables input + pull-up and clears OE bit.
 				unsafe {
 					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PUE)
 					self.GpioOeClr().Write(mask)
@@ -321,6 +285,7 @@ def Rp2040Pin {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
+				// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; enables input + pull-down and clears OE bit.
 				unsafe {
 					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PDE)
 					self.GpioOeClr().Write(mask)
@@ -332,6 +297,7 @@ def Rp2040Pin {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
+				// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; disables OD/pulls and sets OE bit.
 				unsafe {
 					self.PadCtrlReg().ClearBits(RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)
 					self.GpioOeSet().Write(mask)
@@ -351,6 +317,7 @@ def Rp2040Pin {
 def Rp2040Pin: OutputPin {
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
+		// SAFETY: `self.pin` is validated; `GPIO_OUT_SET` is an atomic write-1-to-set SIO register.
 		unsafe {
 			self.GpioOutSet().Write(Bit(self.pin as U32))
 		}
@@ -359,6 +326,7 @@ def Rp2040Pin: OutputPin {
 
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
+		// SAFETY: `self.pin` is validated; `GPIO_OUT_CLR` is an atomic write-1-to-clear SIO register.
 		unsafe {
 			self.GpioOutClr().Write(Bit(self.pin as U32))
 		}
@@ -374,6 +342,7 @@ def Rp2040Pin: OutputPin {
 
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
+		// SAFETY: `self.pin` is validated; `GPIO_OUT_XOR` is an atomic toggle SIO register.
 		unsafe {
 			self.GpioOutXor().Write(Bit(self.pin as U32))
 		}
@@ -384,364 +353,21 @@ def Rp2040Pin: OutputPin {
 def Rp2040Pin: InputPin {
 	pub fun ReadState(self) -> Result[PinState, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
+		// SAFETY: `self.pin` is validated; reads `SIO.GPIO_IN` register.
 		let high = unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) }
 		.Ok(PinState.FromBool(high))
 	}
 
 	pub fun IsHigh(self) -> Result[Bool, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
+		// SAFETY: `self.pin` is validated; reads `SIO.GPIO_IN` register.
 		.Ok(unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) })
 	}
 
 	pub fun IsLow(self) -> Result[Bool, HalError] {
 		if !self.IsValid() { return .Err(.InvalidPin) }
+		// SAFETY: `self.pin` is validated; reads `SIO.GPIO_IN` register.
 		let high = unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) }
 		.Ok(!high)
-	}
-}
-
-pub struct Rp2040BaudDiv {
-	pub ibrd: U32
-	pub fbrd: U32
-}
-
-pub struct Rp2040Uart {
-	base: USize
-	pub pollLimit: U32
-}
-
-def Rp2040Uart {
-	/// Calculated PL011 integer (`IBRD`) and 6-bit fractional (`FBRD`) baud rate divisors.
-
-	/// RP2040 PL011 UART0 / UART1 controller.
-
-	pub fun Uart0() -> Rp2040Uart {
-		Rp2040Uart{ base: RP2040_UART0_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
-	}
-
-	pub fun Uart1() -> Rp2040Uart {
-		Rp2040Uart{ base: RP2040_UART1_BASE; pollLimit: HAL_DEFAULT_POLL_LIMIT }
-	}
-
-	pub unsafe fun FromBase(base: USize) -> Rp2040Uart {
-		Rp2040Uart{ base: base; pollLimit: HAL_DEFAULT_POLL_LIMIT }
-	}
-
-	pub fun Base(self) -> USize {
-		self.base
-	}
-
-	pub fun WithPollLimit(self, limit: U32) -> Rp2040Uart {
-		Rp2040Uart{ base: self.base; pollLimit: limit }
-	}
-
-	/// Relative register descriptors for the PL011 UART block (`DR`/`FR`/`IBRD`/`FBRD`/`LCR_H`/`CR`).
-
-	pub fun DrDesc() -> RegDesc {
-		RegDesc.New(RP2040_UART_DR)
-	}
-
-	pub fun FrDesc() -> RegDesc {
-		RegDesc.New(RP2040_UART_FR)
-	}
-
-	pub fun IbrdDesc() -> RegDesc {
-		RegDesc.New(RP2040_UART_IBRD)
-	}
-
-	pub fun FbrdDesc() -> RegDesc {
-		RegDesc.New(RP2040_UART_FBRD)
-	}
-
-	pub fun LcrHDesc() -> RegDesc {
-		RegDesc.New(RP2040_UART_LCR_H)
-	}
-
-	pub fun CrDesc() -> RegDesc {
-		RegDesc.New(RP2040_UART_CR)
-	}
-
-	/// `UART_LCR_H` parity/stop (`[3:1]`, with framebreak at bit 0), `WLEN[6:5]`, `FEN[4]`, and `UART_CR` enable bitfield descriptors.
-
-	pub fun LcrHParityField() -> RegField {
-		RegField.New(RP2040_UART_LCR_H, 1u32, 3u32)
-	}
-
-	pub fun LcrHWlenField() -> RegField {
-		RegField.New(RP2040_UART_LCR_H, 5u32, 2u32)
-	}
-
-	pub fun LcrHFenField() -> RegField {
-		RegField.New(RP2040_UART_LCR_H, 4u32, 1u32)
-	}
-
-	pub fun CrUartenField() -> RegField {
-		RegField.New(RP2040_UART_CR, 0u32, 1u32)
-	}
-
-	pub fun CrTxeField() -> RegField {
-		RegField.New(RP2040_UART_CR, 8u32, 1u32)
-	}
-
-	pub fun CrRxeField() -> RegField {
-		RegField.New(RP2040_UART_CR, 9u32, 1u32)
-	}
-
-	pub fun Dr(self) -> Reg32 {
-		Rp2040Uart.DrDesc().At(self.base)
-	}
-
-	pub fun Fr(self) -> Reg32 {
-		Rp2040Uart.FrDesc().At(self.base)
-	}
-
-	pub fun Ibrd(self) -> Reg32 {
-		Rp2040Uart.IbrdDesc().At(self.base)
-	}
-
-	pub fun Fbrd(self) -> Reg32 {
-		Rp2040Uart.FbrdDesc().At(self.base)
-	}
-
-	pub fun LcrH(self) -> Reg32 {
-		Rp2040Uart.LcrHDesc().At(self.base)
-	}
-
-	pub fun Cr(self) -> Reg32 {
-		Rp2040Uart.CrDesc().At(self.base)
-	}
-
-	/// Computes PL011 `IBRD` (`1..=65535`) and `FBRD` (`0..=63`) following the RP2040 Datasheet Section 4.2.7 formula.
-
-	pub fun ComputeBaudDiv(clkPeriHz: U32, baudRate: U32) -> Result[Rp2040BaudDiv, HalError] {
-		if clkPeriHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
-		let div = 8u64 * clkPeriHz as U64 / baudRate as U64
-		var ibrd = div >> 7u64
-		var fbrd = ((div & 0x7Fu64) + 1u64) / 2u64
-		if fbrd >= RP2040_UART_FBRD_SCALE {
-			ibrd += 1u64
-			fbrd = 0u64
-		}
-		if ibrd == 0u64 || ibrd > RP2040_UART_IBRD_MAX { return .Err(.InvalidConfig) }
-		.Ok(Rp2040BaudDiv{ ibrd: ibrd as U32; fbrd: fbrd as U32 })
-	}
-
-	/// Disables UART, programs `IBRD`/`FBRD`, configures 8N1 + FIFO (`LCR_H`), and enables `UARTEN | TXE | RXE` while preserving unrelated `CR` bits.
-
-	pub fun Init(self, clkPeriHz: U32, baudRate: U32) -> Result[Unit, HalError] {
-		let d = match Rp2040Uart.ComputeBaudDiv(clkPeriHz, baudRate) {
-			.Ok(v) => v
-			.Err(e) => return .Err(e)
-		}
-		unsafe {
-			Rp2040Uart.CrUartenField().Write(self.base, 0u32)
-			self.Ibrd().Write(d.ibrd)
-			self.Fbrd().Write(d.fbrd)
-			Rp2040Uart.LcrHParityField().Write(self.base, 0u32)
-			Rp2040Uart.LcrHWlenField().Write(self.base, 3u32)
-			Rp2040Uart.LcrHFenField().Write(self.base, 1u32)
-			Rp2040Uart.CrUartenField().Write(self.base, 1u32)
-			Rp2040Uart.CrTxeField().Write(self.base, 1u32)
-			Rp2040Uart.CrRxeField().Write(self.base, 1u32)
-		}
-		.Ok(.())
-	}
-}
-
-def Rp2040Uart: SerialTx {
-	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
-		if unsafe { self.Fr().TestBits(RP2040_UART_FR_TXFF) } { return .Ok(false) }
-		unsafe {
-			self.Dr().Write(b as U32)
-		}
-		.Ok(true)
-	}
-
-	pub fun WriteByte(var self, b: U8) -> Result[Unit, HalError] {
-		match unsafe { self.Fr().WaitBitsClear(RP2040_UART_FR_TXFF, self.pollLimit) } {
-			.Ok(_) => {}
-			.Err(e) => return .Err(e)
-		}
-		unsafe {
-			self.Dr().Write(b as U32)
-		}
-		.Ok(.())
-	}
-
-	pub fun Flush(var self) -> Result[Unit, HalError] {
-		unsafe {
-			self.Fr().WaitBitsClear(RP2040_UART_FR_BUSY, self.pollLimit)
-		}
-	}
-}
-
-def Rp2040Uart: SerialRx {
-	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
-		if unsafe { self.Fr().TestBits(RP2040_UART_FR_RXFE) } { return .Ok(.None) }
-		let dr = unsafe { self.Dr().Read() }
-		if dr & RP2040_UART_DR_OE != 0u32 { return .Err(.Overrun) }
-		.Ok(.Some((dr & 0xFFu32) as U8))
-	}
-
-	pub fun ReadByte(var self) -> Result[U8, HalError] {
-		var i: U32 = 0u32
-		for i <= self.pollLimit {
-			if !(unsafe { self.Fr().TestBits(RP2040_UART_FR_RXFE) }) {
-				let dr = unsafe { self.Dr().Read() }
-				if dr & RP2040_UART_DR_OE != 0u32 { return .Err(.Overrun) }
-				return .Ok((dr & 0xFFu32) as U8)
-			}
-			if i == self.pollLimit { break }
-			arch.SpinHint()
-			i += 1u32
-		}
-		.Err(.Timeout)
-	}
-}
-
-pub struct Rp2040PwmTiming {
-	pub divInt: U8
-	pub top: U16
-}
-
-/// Calculated RP2040 PWM integer clock divider (`divInt` in `1..=255`) and wrap value (`top`).
-
-/// Computes optimal `divInt` and `TOP` for a target RP2040 PWM frequency (RP2040 Datasheet Section 4.5.2.6).
-pub fun Rp2040ComputePwmTiming(sysClkHz: U32, pwmFreqHz: U32) -> Result[Rp2040PwmTiming, HalError] {
-	if sysClkHz == 0u32 || pwmFreqHz == 0u32 { return .Err(.InvalidConfig) }
-	let totalTicks = sysClkHz as U64 / pwmFreqHz as U64
-	if totalTicks < 2u64 { return .Err(.InvalidConfig) }
-	let divInt = (totalTicks - 1u64) / 65536u64 + 1u64
-	if divInt > 255u64 { return .Err(.InvalidConfig) }
-	let top = totalTicks / divInt - 1u64
-	if top == 0u64 || top > 65535u64 { return .Err(.InvalidConfig) }
-	.Ok(Rp2040PwmTiming{ divInt: divInt as U8; top: top as U16 })
-}
-
-pub struct Rp2040PwmChannel {
-	base: USize
-	pub slice: U8
-	pub isChannelB: Bool
-	pub top: U16
-}
-
-def Rp2040PwmChannel {
-	/// RP2040 PWM slice channel (`slice` in `0..=7`, Channel A or B).
-
-	pub fun New(slice: U8, isChannelB: Bool) -> Rp2040PwmChannel {
-		Rp2040PwmChannel{
-			base: RP2040_PWM_BASE
-			slice: slice
-			isChannelB: isChannelB
-			top: 0u16
-		}
-	}
-
-	/// Maps an RP2040 GPIO pin (`0..=29`) to its hardware PWM slice `(pin >> 1) & 7` and channel (`pin & 1 == 1`).
-
-	pub fun ForPin(pin: U8) -> Rp2040PwmChannel {
-		Rp2040PwmChannel{
-			base: RP2040_PWM_BASE
-			slice: pin >> 1u8 & 7u8
-			isChannelB: pin & 1u8 != 0u8
-			top: 0u16
-		}
-	}
-
-	pub unsafe fun FromBase(base: USize, slice: U8, isChannelB: Bool) -> Rp2040PwmChannel {
-		Rp2040PwmChannel{
-			base: base
-			slice: slice
-			isChannelB: isChannelB
-			top: 0u16
-		}
-	}
-
-	pub fun Base(self) -> USize {
-		self.base
-	}
-
-	fun SliceOffset(self) -> USize {
-		self.slice as USize * RP2040_PWM_SLICE_STRIDE
-	}
-
-	pub fun Csr(self) -> Reg32 {
-		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_CSR)
-	}
-
-	pub fun Div(self) -> Reg32 {
-		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_DIV)
-	}
-
-	pub fun Ctr(self) -> Reg32 {
-		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_CTR)
-	}
-
-	pub fun Cc(self) -> Reg32 {
-		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_CC)
-	}
-
-	pub fun TopReg(self) -> Reg32 {
-		Reg32.New(self.base, self.SliceOffset() + RP2040_PWM_TOP)
-	}
-
-	/// Configures 8.4 clock divider (`divInt` in `1..=255`, `divFrac` in `0..=15`) and `TOP` wrap value.
-
-	pub fun Configure(var self, divInt: U8, divFrac: U8, top: U16) -> Result[Unit, HalError] {
-		if self.slice > RP2040_PWM_MAX_SLICE || divInt == 0u8 || divFrac > RP2040_PWM_DIV_MAX_FRAC || top == 0u16 {
-			return .Err(.InvalidConfig)
-		}
-		self.top = top
-		let divVal = divInt as U32 << RP2040_PWM_DIV_INT_SHIFT | divFrac as U32
-		unsafe {
-			self.Div().Write(divVal)
-			self.TopReg().Write(top as U32)
-			self.Ctr().Write(0u32)
-		}
-		.Ok(.())
-	}
-
-	/// Computes `divInt` and `TOP` automatically for a target `pwmFreqHz` from `sysClkHz`.
-
-	pub fun ConfigureFreq(var self, sysClkHz: U32, pwmFreqHz: U32) -> Result[Unit, HalError] {
-		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
-		let timing = match Rp2040ComputePwmTiming(sysClkHz, pwmFreqHz) {
-			.Ok(v) => v
-			.Err(e) => return .Err(e)
-		}
-		self.Configure(timing.divInt, 0u8, timing.top)
-	}
-}
-
-def Rp2040PwmChannel: PwmChannel {
-	pub fun Enable(var self) -> Result[Unit, HalError] {
-		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
-		unsafe {
-			self.Csr().SetBits(RP2040_PWM_CSR_EN)
-		}
-		.Ok(.())
-	}
-
-	pub fun Disable(var self) -> Result[Unit, HalError] {
-		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
-		unsafe {
-			self.Csr().ClearBits(RP2040_PWM_CSR_EN)
-		}
-		.Ok(.())
-	}
-
-	pub fun MaxDuty(self) -> U32 {
-		self.top as U32
-	}
-
-	pub fun SetDuty(var self, duty: U32) -> Result[Unit, HalError] {
-		if self.slice > RP2040_PWM_MAX_SLICE { return .Err(.InvalidConfig) }
-		let maxVal = self.top as U32
-		let clamped = if maxVal > 0u32 && duty > maxVal { maxVal } else { duty }
-		let shift: U32 = if self.isChannelB { RP2040_PWM_CC_CHB_SHIFT } else { 0u32 }
-		unsafe {
-			self.Cc().WriteField(shift, 16u32, clamped & 0xFFFFu32)
-		}
-		.Ok(.())
 	}
 }

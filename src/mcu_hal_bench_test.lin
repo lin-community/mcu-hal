@@ -1,0 +1,79 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Bench
+fun BenchBaudAndClkDivCalcs(b: ^testing.Bench) {
+	b.Iter(() => {
+		let brr = match Stm32f4Usart.ComputeBrr(100000000u32, 115200u32) {
+			.Ok(v) => v
+			.Err(_) => 0u32
+		}
+		let clkDiv = match Esp32c3Uart.ComputeClkDiv(40000000u32, 115200u32) {
+			.Ok(v) => v
+			.Err(_) => 0u32
+		}
+		let rpDiv = match Rp2040Uart.ComputeBaudDiv(125000000u32, 115200u32) {
+			.Ok(v) => v.ibrd ^ v.fbrd
+			.Err(_) => 0u32
+		}
+		b.Keep(brr ^ clkDiv ^ rpDiv)
+	})
+}
+
+@Bench
+fun BenchPwmTimingCalcs(b: ^testing.Bench) {
+	b.Iter(() => {
+		let stm = match Stm32f4ComputePwmTiming(84000000u32, 1000u32) {
+			.Ok(v) => v.psc ^ v.arr
+			.Err(_) => 0u32
+		}
+		let rp = match Rp2040ComputePwmTiming(125000000u32, 1000u32) {
+			.Ok(v) => v.divInt as U32 ^ v.top as U32
+			.Err(_) => 0u32
+		}
+		b.Keep(stm ^ rp)
+	})
+}
+
+@Bench
+fun BenchMockReg32Bitfield(b: ^testing.Bench) {
+	var regs: Array[U32, 4] = Array.Zero()
+	// SAFETY: Stack array `regs` is alive and exclusively owned for the duration of this benchmark.
+	let r0 = Reg32.FromPtr(unsafe regs.AsPtr(), 0)
+	// SAFETY: `r0` points to the live stack-allocated mock register `regs[0]`.
+	b.Iter(() => { unsafe {
+		r0.WriteField(8u32, 4u32, 0xAu32)
+		r0.ModifyBits(0x0Fu32, 0x05u32)
+		let v = r0.ReadField(8u32, 4u32)
+		b.Keep(v)
+	} })
+}
+
+@Bench
+fun BenchMockGpioToggle(b: ^testing.Bench) {
+	var stmRegs: Array[U32, 16] = Array.Zero()
+	var espRegs: Array[U32, 16] = Array.Zero()
+	var espMux: Array[U32, 16] = Array.Zero()
+	var rpSio: Array[U32, 16] = Array.Zero()
+	var rpBank: Array[U32, 64] = Array.Zero()
+	var rpPads: Array[U32, 32] = Array.Zero()
+	// SAFETY: All mock register stack arrays remain alive and exclusively owned throughout this benchmark.
+	let stmPin = unsafe { Stm32f4Pin.FromBase(unsafe stmRegs.AsPtr() as USize, 5u8) }
+	// SAFETY: Mock GPIO/IO_MUX stack arrays remain alive and exclusively owned throughout this benchmark.
+	let espPin = unsafe { Esp32c3Pin.FromBases(unsafe espRegs.AsPtr() as USize, unsafe espMux.AsPtr() as USize, 8u8) }
+	// SAFETY: Mock SIO/IO_BANK0/PADS_BANK0 stack arrays remain alive and exclusively owned throughout this benchmark.
+	let rpPin = unsafe { Rp2040Pin.FromAllBases(unsafe rpSio.AsPtr() as USize, unsafe rpBank.AsPtr() as USize, unsafe rpPads.AsPtr() as USize, 25u8) }
+	b.Iter(() => {
+		var s = stmPin
+		var e = espPin
+		var r = rpPin
+		_ = s.Toggle()
+		_ = e.Toggle()
+		_ = r.Toggle()
+		// SAFETY: Pins target live stack-allocated mock register arrays valid for the whole benchmark.
+		unsafe {
+			b.Keep(s.Bsrr().Read() ^ e.OutW1ts().Read() ^ r.GpioOutXor().Read())
+		}
+	})
+}

@@ -1,6 +1,6 @@
 [package]
 name = "mcu-hal"
-version = "0.2.3"
+version = "0.2.4"
 lin = ">=0.21.0"
 entry = "src"
 bare = true
