@@ -220,8 +220,12 @@ def Rp2040Pin {
 	/// Programs `IO_BANK0.GPIOx_CTRL.FUNCSEL` (bits `4:0`, valid `0..=31`; RP2040 Datasheet Section 2.19.6.1).
 
 	pub fun SetFuncSel(self, funcSel: U8) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
-		if funcSel > RP2040_IO_BANK0_MAX_FUNCSEL { return .Err(.InvalidConfig) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
+		if funcSel > RP2040_IO_BANK0_MAX_FUNCSEL {
+			return .Err(.InvalidConfig)
+		}
 		// SAFETY: `self.pin` (`<= 29`) and `funcSel` (`<= 31`) are validated; writes `GPIOx_CTRL.FUNCSEL`.
 		unsafe {
 			self.CtrlReg().WriteField(0u32, RP2040_IO_BANK0_FUNCSEL_WIDTH, funcSel as U32)
@@ -232,8 +236,12 @@ def Rp2040Pin {
 	/// Programs `PADS_BANK0.GPIOx` pull-up (`PUE`) and pull-down (`PDE`) bits; requires a non-zero `padsBank0Base`.
 
 	pub fun SetPull(self, pullUp: Bool, pullDown: Bool) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
-		if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
+		if self.padsBank0Base == 0 {
+			return .Err(.InvalidConfig)
+		}
 		var setMask: U32 = 0u32
 		if pullUp {
 			setMask = setMask | RP2040_PADS_GPIO_PUE
@@ -252,54 +260,68 @@ def Rp2040Pin {
 	/// Returns `HalError.InvalidConfig` if a SIO pad mode is requested on a pin without a `PADS_BANK0` base.
 
 	pub fun Configure(self, mode: PinMode) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		let mask = Bit(self.pin as U32)
 		match mode {
 			.Input => {
-				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
+				if self.padsBank0Base == 0 {
+					return .Err(.InvalidConfig)
+				}
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
 				// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; configures input pad and clears OE bit.
 				unsafe {
-					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE)
+					self.PadCtrlReg()
+						.ModifyBits(RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE)
 					self.GpioOeClr().Write(mask)
 				}
 			}
 			.InputPullUp => {
-				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
+				if self.padsBank0Base == 0 {
+					return .Err(.InvalidConfig)
+				}
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
 				// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; enables input + pull-up and clears OE bit.
 				unsafe {
-					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PUE)
+					self.PadCtrlReg()
+						.ModifyBits(RP2040_PADS_GPIO_PDE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PUE)
 					self.GpioOeClr().Write(mask)
 				}
 			}
 			.InputPullDown => {
-				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
+				if self.padsBank0Base == 0 {
+					return .Err(.InvalidConfig)
+				}
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
 				// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; enables input + pull-down and clears OE bit.
 				unsafe {
-					self.PadCtrlReg().ModifyBits(RP2040_PADS_GPIO_PUE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PDE)
+					self.PadCtrlReg()
+						.ModifyBits(RP2040_PADS_GPIO_PUE, RP2040_PADS_GPIO_IE | RP2040_PADS_GPIO_PDE)
 					self.GpioOeClr().Write(mask)
 				}
 			}
 			.OutputPushPull | .OutputOpenDrain => {
-				if self.padsBank0Base == 0 { return .Err(.InvalidConfig) }
+				if self.padsBank0Base == 0 {
+					return .Err(.InvalidConfig)
+				}
 				match self.SetFuncSel(RP2040_FUNC_SIO) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
 				}
 				// SAFETY: `self.pin` is validated and `padsBank0Base != 0`; disables OD/pulls and sets OE bit.
 				unsafe {
-					self.PadCtrlReg().ClearBits(RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)
+					self.PadCtrlReg()
+						.ClearBits(RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)
 					self.GpioOeSet().Write(mask)
 				}
 			}
@@ -316,7 +338,9 @@ def Rp2040Pin {
 
 def Rp2040Pin: OutputPin {
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; `GPIO_OUT_SET` is an atomic write-1-to-set SIO register.
 		unsafe {
 			self.GpioOutSet().Write(Bit(self.pin as U32))
@@ -325,7 +349,9 @@ def Rp2040Pin: OutputPin {
 	}
 
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; `GPIO_OUT_CLR` is an atomic write-1-to-clear SIO register.
 		unsafe {
 			self.GpioOutClr().Write(Bit(self.pin as U32))
@@ -341,7 +367,9 @@ def Rp2040Pin: OutputPin {
 	}
 
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; `GPIO_OUT_XOR` is an atomic toggle SIO register.
 		unsafe {
 			self.GpioOutXor().Write(Bit(self.pin as U32))
@@ -352,20 +380,26 @@ def Rp2040Pin: OutputPin {
 
 def Rp2040Pin: InputPin {
 	pub fun ReadState(self) -> Result[PinState, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `SIO.GPIO_IN` register.
 		let high = unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) }
 		.Ok(PinState.FromBool(high))
 	}
 
 	pub fun IsHigh(self) -> Result[Bool, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `SIO.GPIO_IN` register.
 		.Ok(unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) })
 	}
 
 	pub fun IsLow(self) -> Result[Bool, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `SIO.GPIO_IN` register.
 		let high = unsafe { self.GpioIn().TestBits(Bit(self.pin as U32)) }
 		.Ok(!high)

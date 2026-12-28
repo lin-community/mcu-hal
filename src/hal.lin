@@ -41,11 +41,7 @@ def PinState {
 	/// Converts a boolean (`true` = `High`, `false` = `Low`) into `PinState`.
 
 	pub fun FromBool(high: Bool) -> PinState {
-		if high {
-			.High
-		} else {
-			.Low
-		}
+		if high { .High } else { .Low }
 	}
 }
 
@@ -181,14 +177,22 @@ pub trait DelayUs {
 
 /// Returns a 32-bit mask with bit `n` set (`1u32 << n`, or `0` if `n >= 32`).
 pub fun Bit(n: U32) -> U32 {
-	if n >= 32u32 { return 0u32 }
+	if n >= 32u32 {
+		return 0u32
+	}
 	1u32 << n
 }
 
 /// Returns a 32-bit contiguous bitmask of `width` ones shifted left by `shift`.
 pub fun BitMask(shift: U32, width: U32) -> U32 {
-	if width == 0u32 || shift >= 32u32 { return 0u32 }
-	let baseMask: U32 = if width >= 32u32 { 0xFFFFFFFFu32 } else { (1u32 << width) - 1u32 }
+	if width == 0u32 || shift >= 32u32 {
+		return 0u32
+	}
+	let baseMask: U32 = if width >= 32u32 {
+		0xFFFFFFFFu32
+	} else {
+		(1u32 << width) - 1u32
+	}
 	baseMask << shift
 }
 
@@ -300,7 +304,7 @@ def Reg32 {
 	pub unsafe fun TestBits(self, mask: U32) -> Bool {
 		// SAFETY: Enclosing unsafe contract guarantees `self.Addr()` is a valid aligned MMIO register.
 		unsafe {
-			self.Read() & mask == mask
+			(self.Read() & mask) == mask
 		}
 	}
 
@@ -310,7 +314,7 @@ def Reg32 {
 	pub unsafe fun AnyBits(self, mask: U32) -> Bool {
 		// SAFETY: Enclosing unsafe contract guarantees `self.Addr()` is a valid aligned MMIO register.
 		unsafe {
-			self.Read() & mask != 0u32
+			(self.Read() & mask) != 0u32
 		}
 	}
 
@@ -322,8 +326,12 @@ def Reg32 {
 		unsafe {
 			var i: U32 = 0u32
 			for i <= maxPolls {
-				if self.TestBits(mask) { return .Ok(.()) }
-				if i == maxPolls { break }
+				if self.TestBits(mask) {
+					return .Ok(.())
+				}
+				if i == maxPolls {
+					break
+				}
 				arch.SpinHint()
 				i += 1u32
 			}
@@ -339,8 +347,12 @@ def Reg32 {
 		unsafe {
 			var i: U32 = 0u32
 			for i <= maxPolls {
-				if !self.AnyBits(mask) { return .Ok(.()) }
-				if i == maxPolls { break }
+				if !self.AnyBits(mask) {
+					return .Ok(.())
+				}
+				if i == maxPolls {
+					break
+				}
 				arch.SpinHint()
 				i += 1u32
 			}
@@ -448,7 +460,11 @@ def SpinDelay {
 
 	/// Creates a `SpinDelay` calibrated from `cpuHz` and approximate loop cycles per iteration.
 	pub fun FromClock(cpuHz: U32, loopCycles: U32) -> SpinDelay {
-		let div = if loopCycles == 0u32 { 4u64 } else { loopCycles as U64 }
+		let div = if loopCycles == 0u32 {
+			4u64
+		} else {
+			loopCycles as U64
+		}
 		let denom = 1000000u64 * div
 		let perUs = (cpuHz as U64 / denom) as U32
 		SpinDelay{ cyclesPerUs: if perUs == 0u32 { 1u32 } else { perUs } }
@@ -521,7 +537,11 @@ pub fun SerialWriteStr[T](var tx: T, s: String) -> Result[Unit, HalError] where 
 }
 
 /// Emits a single high pulse on any `OutputPin` using any `DelayUs`.
-pub fun PulseOutput[P, D](var pin: P, var delay: D, highUs: U32) -> Result[Unit, HalError] where P: OutputPin, D: DelayUs {
+pub fun PulseOutput[P, D](
+	var pin: P,
+	var delay: D,
+	highUs: U32,
+) -> Result[Unit, HalError] where P: OutputPin, D: DelayUs {
 	match pin.SetHigh() {
 		.Ok(_) => {}
 		.Err(e) => return .Err(e)
@@ -532,7 +552,9 @@ pub fun PulseOutput[P, D](var pin: P, var delay: D, highUs: U32) -> Result[Unit,
 
 /// Sets duty cycle as a percentage (`0..=100`) on any `PwmChannel`.
 pub fun SetPwmPercent[P](var pwm: P, percent: U32) -> Result[Unit, HalError] where P: PwmChannel {
-	if percent > 100u32 { return .Err(.InvalidConfig) }
+	if percent > 100u32 {
+		return .Err(.InvalidConfig)
+	}
 	let maxDuty = pwm.MaxDuty() as U64
 	let duty = (maxDuty * percent as U64 / 100u64) as U32
 	pwm.SetDuty(duty)

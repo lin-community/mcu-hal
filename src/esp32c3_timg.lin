@@ -68,9 +68,15 @@ def Esp32c3Timg {
 	/// Configures Timer0 prescaler (`divider >= 2`, or `0` meaning `65536`), up-counting, and auto-reload.
 
 	pub fun ConfigureTimer0(self, divider: U16, autoReload: Bool) -> Result[Unit, HalError] {
-		if divider == 1u16 { return .Err(.InvalidConfig) }
-		let arBit = if autoReload { ESP32C3_TIMG_T0_AUTORELOAD } else { 0u32 }
-		let cfg = ESP32C3_TIMG_T0_INCREASE | arBit | divider as U32 << ESP32C3_TIMG_T0_DIVIDER_SHIFT
+		if divider == 1u16 {
+			return .Err(.InvalidConfig)
+		}
+		let arBit = if autoReload {
+			ESP32C3_TIMG_T0_AUTORELOAD
+		} else {
+			0u32
+		}
+		let cfg = ESP32C3_TIMG_T0_INCREASE | arBit | ((divider as U32) << ESP32C3_TIMG_T0_DIVIDER_SHIFT)
 		// SAFETY: `self.base` is a valid TIMG bank and `divider` is validated (`!= 1`); writes Timer0 config/reload registers.
 		unsafe {
 			self.T0Config().Write(cfg)
@@ -103,7 +109,7 @@ def Esp32c3Timg {
 			Reg32.New(self.base, ESP32C3_TIMG_T0UPDATE).Write(1u32)
 			let lo = Reg32.New(self.base, ESP32C3_TIMG_T0LO).Read() as U64
 			let hi = (Reg32.New(self.base, ESP32C3_TIMG_T0HI).Read() & ESP32C3_TIMG_T0HI_MASK) as U64
-			hi << 32u64 | lo
+			(hi << 32u64) | lo
 		}
 	}
 
@@ -113,7 +119,8 @@ def Esp32c3Timg {
 		// SAFETY: `self.base` is a valid TIMG bank; writes masked 54-bit alarm registers and sets `T0_ALARM_EN`.
 		unsafe {
 			Reg32.New(self.base, ESP32C3_TIMG_T0ALARMLO).Write((value & 0xFFFFFFFFu64) as U32)
-			Reg32.New(self.base, ESP32C3_TIMG_T0ALARMHI).Write((value >> 32u64 & ESP32C3_TIMG_T0HI_MASK as U64) as U32)
+			Reg32.New(self.base, ESP32C3_TIMG_T0ALARMHI)
+				.Write(((value >> 32u64) & (ESP32C3_TIMG_T0HI_MASK as U64)) as U32)
 			self.T0Config().SetBits(ESP32C3_TIMG_T0_ALARM_EN)
 		}
 	}

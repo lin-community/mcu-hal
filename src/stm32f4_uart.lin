@@ -145,7 +145,9 @@ def Stm32f4Usart {
 	/// Computes the 16-bit `USART_BRR` value for OVER8=0 (`round(pclkHz / baudRate)`, RM0368 Section 19.3.4).
 
 	pub fun ComputeBrr(pclkHz: U32, baudRate: U32) -> Result[U32, HalError] {
-		if pclkHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
+		if pclkHz == 0u32 || baudRate == 0u32 {
+			return .Err(.InvalidConfig)
+		}
 		let brr = (pclkHz as U64 + baudRate as U64 / 2u64) / baudRate as U64
 		if brr < STM32F4_USART_BRR_MIN || brr > STM32F4_USART_BRR_MAX {
 			return .Err(.InvalidConfig)
@@ -180,7 +182,9 @@ def Stm32f4Usart {
 def Stm32f4Usart: SerialTx {
 	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
 		// SAFETY: `self.base` is a valid USART bank; reads `USART_SR.TXE`.
-		if !(unsafe { self.Sr().TestBits(STM32F4_USART_SR_TXE) }) { return .Ok(false) }
+		if !(unsafe { self.Sr().TestBits(STM32F4_USART_SR_TXE) }) {
+			return .Ok(false)
+		}
 		// SAFETY: `self.base` is a valid USART bank and `TXE` is set.
 		unsafe {
 			self.Dr().Write(b as U32)
@@ -190,7 +194,9 @@ def Stm32f4Usart: SerialTx {
 
 	pub fun WriteByte(var self, b: U8) -> Result[Unit, HalError] {
 		// SAFETY: `self.base` is a valid USART bank; polls `USART_SR.TXE`.
-		match unsafe { self.Sr().WaitBitsSet(STM32F4_USART_SR_TXE, self.pollLimit) } {
+		match unsafe {
+			self.Sr().WaitBitsSet(STM32F4_USART_SR_TXE, self.pollLimit)
+		} {
 			.Ok(_) => {}
 			.Err(e) => return .Err(e)
 		}
@@ -213,8 +219,12 @@ def Stm32f4Usart: SerialRx {
 	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
 		// SAFETY: `self.base` is a valid USART bank; reads `USART_SR`.
 		let sr = unsafe { self.Sr().Read() }
-		if sr & STM32F4_USART_SR_ORE != 0u32 { return .Err(.Overrun) }
-		if sr & STM32F4_USART_SR_RXNE == 0u32 { return .Ok(.None) }
+		if (sr & STM32F4_USART_SR_ORE) != 0u32 {
+			return .Err(.Overrun)
+		}
+		if (sr & STM32F4_USART_SR_RXNE) == 0u32 {
+			return .Ok(.None)
+		}
 		// SAFETY: `self.base` is a valid USART bank and `RXNE` is set.
 		let raw = unsafe { self.Dr().Read() }
 		.Ok(.Some((raw & 0xFFu32) as U8))
@@ -225,13 +235,17 @@ def Stm32f4Usart: SerialRx {
 		for i <= self.pollLimit {
 			// SAFETY: `self.base` is a valid USART bank; reads `USART_SR`.
 			let sr = unsafe { self.Sr().Read() }
-			if sr & STM32F4_USART_SR_ORE != 0u32 { return .Err(.Overrun) }
-			if sr & STM32F4_USART_SR_RXNE != 0u32 {
+			if (sr & STM32F4_USART_SR_ORE) != 0u32 {
+				return .Err(.Overrun)
+			}
+			if (sr & STM32F4_USART_SR_RXNE) != 0u32 {
 				// SAFETY: `self.base` is a valid USART bank and `RXNE` is set.
 				let raw = unsafe { self.Dr().Read() }
 				return .Ok((raw & 0xFFu32) as U8)
 			}
-			if i == self.pollLimit { break }
+			if i == self.pollLimit {
+				break
+			}
 			arch.SpinHint()
 			i += 1u32
 		}

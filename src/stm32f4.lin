@@ -167,7 +167,9 @@ def Stm32f4Rcc {
 	/// Enables clock for general-purpose timer `tim` (`2..=5`).
 
 	pub fun EnableTimClock(self, tim: U8) -> Result[Unit, HalError] {
-		if tim < 2u8 || tim > 5u8 { return .Err(.InvalidConfig) }
+		if tim < 2u8 || tim > 5u8 {
+			return .Err(.InvalidConfig)
+		}
 		// SAFETY: `tim` is validated in `2..=5`; sets `TIMxEN` bit `tim - 2` in `APB1ENR`.
 		unsafe {
 			self.Apb1Enr().SetBits(Bit((tim - 2u8) as U32))
@@ -235,8 +237,12 @@ def Stm32f4Pin {
 	/// Configures output slew rate (`0`=Low, `1`=Medium, `2`=Fast, `3`=High; RM0368 Section 8.4.3).
 
 	pub fun SetSpeed(self, speed: U8) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
-		if speed > STM32F4_GPIO_MAX_SPEED { return .Err(.InvalidConfig) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
+		if speed > STM32F4_GPIO_MAX_SPEED {
+			return .Err(.InvalidConfig)
+		}
 		// SAFETY: `self.pin` (`<= 15`) and `speed` (`<= 3`) are validated; writes `OSPEEDR` field.
 		unsafe {
 			self.Ospeedr().WriteField(self.pin as U32 * 2u32, 2u32, speed as U32)
@@ -247,17 +253,23 @@ def Stm32f4Pin {
 	/// Configures the 4-bit alternate function index (`0..=15`) in `AFRL` or `AFRH` (RM0368 Sections 8.4.9-8.4.10).
 
 	pub fun SetAlternate(self, af: U8) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
-		if af > STM32F4_GPIO_MAX_AF { return .Err(.InvalidConfig) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
+		if af > STM32F4_GPIO_MAX_AF {
+			return .Err(.InvalidConfig)
+		}
 		if self.pin < 8u8 {
 			// SAFETY: `self.pin` in `0..=7` and `af <= 15`; writes 4-bit slot in `AFRL`.
 			unsafe {
-				Reg32.New(self.base, STM32F4_GPIO_AFRL).WriteField(self.pin as U32 * 4u32, 4u32, af as U32)
+				Reg32.New(self.base, STM32F4_GPIO_AFRL)
+					.WriteField(self.pin as U32 * 4u32, 4u32, af as U32)
 			}
 		} else {
 			// SAFETY: `self.pin` in `8..=15` and `af <= 15`; writes 4-bit slot in `AFRH`.
 			unsafe {
-				Reg32.New(self.base, STM32F4_GPIO_AFRH).WriteField((self.pin - 8u8) as U32 * 4u32, 4u32, af as U32)
+				Reg32.New(self.base, STM32F4_GPIO_AFRH)
+					.WriteField((self.pin - 8u8) as U32 * 4u32, 4u32, af as U32)
 			}
 		}
 		.Ok(.())
@@ -266,7 +278,9 @@ def Stm32f4Pin {
 	/// Configures `MODER`, `OTYPER`, `PUPDR`, and (for `.Alternate`) `AFRL`/`AFRH` (RM0368 Section 8.4).
 
 	pub fun Configure(self, mode: PinMode) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		let shift2 = self.pin as U32 * 2u32
 		let bit1 = Bit(self.pin as U32)
 		match mode {
@@ -308,7 +322,9 @@ def Stm32f4Pin {
 				}
 			}
 			.Alternate(af) => {
-				if af > STM32F4_GPIO_MAX_AF { return .Err(.InvalidConfig) }
+				if af > STM32F4_GPIO_MAX_AF {
+					return .Err(.InvalidConfig)
+				}
 				match self.SetAlternate(af) {
 					.Ok(_) => {}
 					.Err(e) => return .Err(e)
@@ -326,7 +342,9 @@ def Stm32f4Pin {
 
 def Stm32f4Pin: OutputPin {
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; `BSRR` lower half atomically sets the pin.
 		unsafe {
 			self.Bsrr().Write(Bit(self.pin as U32))
@@ -335,7 +353,9 @@ def Stm32f4Pin: OutputPin {
 	}
 
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; `BSRR` upper half atomically resets the pin.
 		unsafe {
 			self.Bsrr().Write(Bit(self.pin as U32 + STM32F4_GPIO_BSRR_RESET_SHIFT))
@@ -351,7 +371,9 @@ def Stm32f4Pin: OutputPin {
 	}
 
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `ODR` output latch from valid GPIO bank.
 		let isHigh = unsafe { self.Odr().TestBits(Bit(self.pin as U32)) }
 		if isHigh {
@@ -364,20 +386,26 @@ def Stm32f4Pin: OutputPin {
 
 def Stm32f4Pin: InputPin {
 	pub fun ReadState(self) -> Result[PinState, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `IDR` input register from valid GPIO bank.
 		let high = unsafe { self.Idr().TestBits(Bit(self.pin as U32)) }
 		.Ok(PinState.FromBool(high))
 	}
 
 	pub fun IsHigh(self) -> Result[Bool, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `IDR` input register from valid GPIO bank.
 		.Ok(unsafe { self.Idr().TestBits(Bit(self.pin as U32)) })
 	}
 
 	pub fun IsLow(self) -> Result[Bool, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `IDR` input register from valid GPIO bank.
 		let high = unsafe { self.Idr().TestBits(Bit(self.pin as U32)) }
 		.Ok(!high)

@@ -154,7 +154,9 @@ def Esp32c3Uart {
 	/// Computes the packed `UART_CLKDIV_REG` value: `(frag << 20) | (intDiv & 0xFFF)` (ESP32-C3 TRM Section 25.6).
 
 	pub fun ComputeClkDiv(sclkHz: U32, baudRate: U32) -> Result[U32, HalError] {
-		if sclkHz == 0u32 || baudRate == 0u32 { return .Err(.InvalidConfig) }
+		if sclkHz == 0u32 || baudRate == 0u32 {
+			return .Err(.InvalidConfig)
+		}
 		var intDiv = sclkHz as U64 / baudRate as U64
 		let rem = sclkHz as U64 % baudRate as U64
 		var frag = (rem * 16u64 + baudRate as U64 / 2u64) / baudRate as U64
@@ -165,7 +167,7 @@ def Esp32c3Uart {
 		if intDiv == 0u64 || intDiv > ESP32C3_UART_CLKDIV_INT_MAX {
 			return .Err(.InvalidConfig)
 		}
-		.Ok(frag as U32 << ESP32C3_UART_CLKDIV_FRAG_SHIFT | intDiv as U32 & ESP32C3_UART_CLKDIV_INT_MASK)
+		.Ok(((frag as U32) << ESP32C3_UART_CLKDIV_FRAG_SHIFT) | ((intDiv as U32) & ESP32C3_UART_CLKDIV_INT_MASK))
 	}
 
 	/// Returns the number of bytes currently waiting in the RX FIFO (`STATUS[9:0]`).
@@ -173,7 +175,8 @@ def Esp32c3Uart {
 	pub fun RxFifoCount(self) -> U32 {
 		// SAFETY: `self.base` targets a valid ESP32-C3 UART register block; reads `UART_STATUS.RXFIFO_CNT`.
 		unsafe {
-			self.Status().ReadField(ESP32C3_UART_STATUS_RXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
+			self.Status()
+				.ReadField(ESP32C3_UART_STATUS_RXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
 		}
 	}
 
@@ -182,7 +185,8 @@ def Esp32c3Uart {
 	pub fun TxFifoCount(self) -> U32 {
 		// SAFETY: `self.base` targets a valid ESP32-C3 UART register block; reads `UART_STATUS.TXFIFO_CNT`.
 		unsafe {
-			self.Status().ReadField(ESP32C3_UART_STATUS_TXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
+			self.Status()
+				.ReadField(ESP32C3_UART_STATUS_TXFIFO_SHIFT, ESP32C3_UART_STATUS_FIFO_WIDTH)
 		}
 	}
 
@@ -208,7 +212,9 @@ def Esp32c3Uart {
 
 def Esp32c3Uart: SerialTx {
 	pub fun TryWriteByte(var self, b: U8) -> Result[Bool, HalError] {
-		if self.TxFifoCount() >= ESP32C3_UART_FIFO_DEPTH { return .Ok(false) }
+		if self.TxFifoCount() >= ESP32C3_UART_FIFO_DEPTH {
+			return .Ok(false)
+		}
 		// SAFETY: `self.base` is a valid UART bank and TX FIFO has available capacity.
 		unsafe {
 			self.Fifo().Write(b as U32)
@@ -226,7 +232,9 @@ def Esp32c3Uart: SerialTx {
 				}
 				return .Ok(.())
 			}
-			if i == self.pollLimit { break }
+			if i == self.pollLimit {
+				break
+			}
 			arch.SpinHint()
 			i += 1u32
 		}
@@ -236,8 +244,12 @@ def Esp32c3Uart: SerialTx {
 	pub fun Flush(var self) -> Result[Unit, HalError] {
 		var i: U32 = 0u32
 		for i <= self.pollLimit {
-			if self.TxFifoCount() == 0u32 { return .Ok(.()) }
-			if i == self.pollLimit { break }
+			if self.TxFifoCount() == 0u32 {
+				return .Ok(.())
+			}
+			if i == self.pollLimit {
+				break
+			}
 			arch.SpinHint()
 			i += 1u32
 		}
@@ -247,7 +259,9 @@ def Esp32c3Uart: SerialTx {
 
 def Esp32c3Uart: SerialRx {
 	pub fun TryReadByte(var self) -> Result[?U8, HalError] {
-		if self.RxFifoCount() == 0u32 { return .Ok(.None) }
+		if self.RxFifoCount() == 0u32 {
+			return .Ok(.None)
+		}
 		// SAFETY: `self.base` is a valid UART bank and RX FIFO has at least one byte.
 		let raw = unsafe { self.Fifo().Read() }
 		.Ok(.Some((raw & 0xFFu32) as U8))
@@ -261,7 +275,9 @@ def Esp32c3Uart: SerialRx {
 				let raw = unsafe { self.Fifo().Read() }
 				return .Ok((raw & 0xFFu32) as U8)
 			}
-			if i == self.pollLimit { break }
+			if i == self.pollLimit {
+				break
+			}
 			arch.SpinHint()
 			i += 1u32
 		}

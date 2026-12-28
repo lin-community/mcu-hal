@@ -46,7 +46,9 @@ def MockSpiBus: SpiBus {
 
 	// SAFETY: Caller must provide a valid writable buffer `buf` of at least `len` bytes.
 	pub unsafe fun TransferInPlace(var self, buf: *U8, len: I64) -> Result[Unit, HalError] {
-		if len < 0 { return .Err(.InvalidConfig) }
+		if len < 0 {
+			return .Err(.InvalidConfig)
+		}
 		var i: I64 = 0
 		for i < len {
 			// SAFETY: Loop bounds guarantee `0 <= i < len` within caller-verified buffer `buf`.
@@ -71,7 +73,9 @@ def MockI2cBus: I2cBus {
 	// Mock I2C bus implementation verifying zero-GC I2cBus trait polymorphism.
 
 	pub fun Write(var self, addr: U8, data: Slice[U8]) -> Result[Unit, HalError] {
-		if addr != self.validAddr { return .Err(.Nack) }
+		if addr != self.validAddr {
+			return .Err(.Nack)
+		}
 		if data.Len() >= 2 {
 			self.lastReg = data.Get(0) ?? 0u8
 			self.regVal = data.Get(1) ?? 0u8
@@ -81,7 +85,9 @@ def MockI2cBus: I2cBus {
 
 	// SAFETY: Caller must provide a valid writable buffer `buf` of at least `len` bytes.
 	pub unsafe fun Read(var self, addr: U8, buf: *U8, len: I64) -> Result[Unit, HalError] {
-		if addr != self.validAddr { return .Err(.Nack) }
+		if addr != self.validAddr {
+			return .Err(.Nack)
+		}
 		var i: I64 = 0
 		for i < len {
 			// SAFETY: Loop bounds guarantee `0 <= i < len` within caller-verified buffer `buf`.
@@ -95,7 +101,9 @@ def MockI2cBus: I2cBus {
 
 	// SAFETY: Caller must provide a valid writable buffer `rxBuf` of at least `rxLen` bytes.
 	pub unsafe fun WriteRead(var self, addr: U8, tx: Slice[U8], rxBuf: *U8, rxLen: I64) -> Result[Unit, HalError] {
-		if addr != self.validAddr { return .Err(.Nack) }
+		if addr != self.validAddr {
+			return .Err(.Nack)
+		}
 		if tx.Len() > 0 {
 			self.lastReg = tx.Get(0) ?? 0u8
 		}
@@ -142,7 +150,7 @@ fun TestCoreHalTypesAndReg32(t: ^testing.Test) {
 	t.Equal(BitMask(4u32, 4u32) as I64, 0xF0)
 	t.Equal(BitMask(0u32, 0u32) as I64, 0)
 
-	var mem: Array[U32, 4] = Array.Zero()
+	let mem: Array[U32, 4] = Array.Zero()
 	// SAFETY: Stack array `mem` is alive and exclusively owned for the duration of this test.
 	let ptr = unsafe mem.AsPtr()
 	let r0 = Reg32.FromPtr(ptr, 0)
@@ -199,7 +207,10 @@ fun TestStm32f4RccAndGpio(t: ^testing.Test) {
 		rcc.EnableUsart1Clock()
 		rcc.EnableUsart6Clock()
 		rcc.EnableSpi1Clock()
-		t.Equal(rccRegs[0x44 / 4] as I64, (STM32F4_RCC_APB2_USART1EN | STM32F4_RCC_APB2_USART6EN | STM32F4_RCC_APB2_SPI1EN) as I64)
+		t.Equal(
+			rccRegs[0x44 / 4] as I64,
+			(STM32F4_RCC_APB2_USART1EN | STM32F4_RCC_APB2_USART6EN | STM32F4_RCC_APB2_SPI1EN) as I64,
+		)
 
 		rcc.EnableUsart2Clock()
 		rcc.EnableI2c1Clock()
@@ -207,7 +218,8 @@ fun TestStm32f4RccAndGpio(t: ^testing.Test) {
 		t.Assert(IsOkUnit(rcc.EnableTimClock(5u8)))
 		t.Assert(IsErrKind(rcc.EnableTimClock(1u8), HalError.InvalidConfig))
 		t.Assert(IsErrKind(rcc.EnableTimClock(6u8), HalError.InvalidConfig))
-		let expectedApb1 = STM32F4_RCC_APB1_USART2EN | STM32F4_RCC_APB1_I2C1EN | STM32F4_RCC_APB1_TIM2EN | STM32F4_RCC_APB1_TIM5EN
+		let expectedApb1 = STM32F4_RCC_APB1_USART2EN | STM32F4_RCC_APB1_I2C1EN | STM32F4_RCC_APB1_TIM2EN |
+			STM32F4_RCC_APB1_TIM5EN
 		t.Equal(rccRegs[0x40 / 4] as I64, expectedApb1 as I64)
 	}
 
@@ -219,36 +231,36 @@ fun TestStm32f4RccAndGpio(t: ^testing.Test) {
 		var pa5 = unsafe { Stm32f4Pin.FromBase(base, 5u8) }
 		t.Assert(IsOkUnit(pa5.Configure(.OutputPushPull)))
 		t.Assert(IsOkUnit(pa5.SetSpeed(3u8)))
-		t.Equal((gpioRegs[0] >> 10u32 & 3u32) as I64, 1)
-		t.Equal((gpioRegs[1] >> 5u32 & 1u32) as I64, 0)
-		t.Equal((gpioRegs[2] >> 10u32 & 3u32) as I64, 3)
+		t.Equal(((gpioRegs[0] >> 10u32) & 3u32) as I64, 1)
+		t.Equal(((gpioRegs[1] >> 5u32) & 1u32) as I64, 0)
+		t.Equal(((gpioRegs[2] >> 10u32) & 3u32) as I64, 3)
 
 		// SAFETY: `base` points to the pinned 16-word mock GPIO bank.
-		var pa6 = unsafe { Stm32f4Pin.FromBase(base, 6u8) }
+		let pa6 = unsafe { Stm32f4Pin.FromBase(base, 6u8) }
 		t.Assert(IsOkUnit(pa6.Configure(.OutputOpenDrain)))
-		t.Equal((gpioRegs[1] >> 6u32 & 1u32) as I64, 1)
+		t.Equal(((gpioRegs[1] >> 6u32) & 1u32) as I64, 1)
 
 		// SAFETY: `base` points to the pinned 16-word mock GPIO bank.
-		var pa0 = unsafe { Stm32f4Pin.FromBase(base, 0u8) }
+		let pa0 = unsafe { Stm32f4Pin.FromBase(base, 0u8) }
 		t.Assert(IsOkUnit(pa0.Configure(.InputPullUp)))
 		t.Equal((gpioRegs[0] & 3u32) as I64, 0)
 		t.Equal((gpioRegs[3] & 3u32) as I64, 1)
 
 		// SAFETY: `base` points to the pinned 16-word mock GPIO bank.
-		var pa1 = unsafe { Stm32f4Pin.FromBase(base, 1u8) }
+		let pa1 = unsafe { Stm32f4Pin.FromBase(base, 1u8) }
 		t.Assert(IsOkUnit(pa1.Configure(.InputPullDown)))
-		t.Equal((gpioRegs[3] >> 2u32 & 3u32) as I64, 2)
+		t.Equal(((gpioRegs[3] >> 2u32) & 3u32) as I64, 2)
 
 		// SAFETY: `base` points to the pinned 16-word mock GPIO bank.
-		var pa2 = unsafe { Stm32f4Pin.FromBase(base, 2u8) }
+		let pa2 = unsafe { Stm32f4Pin.FromBase(base, 2u8) }
 		t.Assert(IsOkUnit(pa2.Configure(.Alternate(7u8))))
-		t.Equal((gpioRegs[0] >> 4u32 & 3u32) as I64, 2)
-		t.Equal((gpioRegs[0x20 / 4] >> 8u32 & 0xFu32) as I64, 7)
+		t.Equal(((gpioRegs[0] >> 4u32) & 3u32) as I64, 2)
+		t.Equal(((gpioRegs[0x20 / 4] >> 8u32) & 0xFu32) as I64, 7)
 
 		// SAFETY: `base` points to the pinned 16-word mock GPIO bank.
-		var pa9 = unsafe { Stm32f4Pin.FromBase(base, 9u8) }
+		let pa9 = unsafe { Stm32f4Pin.FromBase(base, 9u8) }
 		t.Assert(IsOkUnit(pa9.Configure(.Alternate(7u8))))
-		t.Equal((gpioRegs[0x24 / 4] >> 4u32 & 0xFu32) as I64, 7)
+		t.Equal(((gpioRegs[0x24 / 4] >> 4u32) & 0xFu32) as I64, 7)
 
 		// BSRR atomic set/reset & toggle via ODR
 		t.Assert(IsOkUnit(pa5.SetHigh()))
@@ -328,7 +340,10 @@ fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
 		// SAFETY: `usartBase` points to the pinned 8-word mock USART register bank.
 		unsafe {
 			t.Equal(Stm32f4Usart.BrrDesc().Read(usartBase) as I64, 868)
-			t.Equal(Stm32f4Usart.Cr1Desc().Read(usartBase) as I64, (STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE) as I64)
+			t.Equal(
+				Stm32f4Usart.Cr1Desc().Read(usartBase) as I64,
+				(STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE) as I64,
+			)
 			t.Equal(Stm32f4Usart.Cr1UeField().Read(usartBase) as I64, 1)
 			t.Equal(Stm32f4Usart.Cr1TeField().Read(usartBase) as I64, 1)
 			t.Equal(Stm32f4Usart.Cr1ReField().Read(usartBase) as I64, 1)
@@ -365,10 +380,13 @@ fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
 		})
 		usartRegs[0] = STM32F4_USART_SR_RXNE
 		usartRegs[1] = 0x5Au32
-		t.Equal((match u.ReadByte() {
-			.Ok(b) => b
-			.Err(_) => 0u8
-		}) as I64, 0x5A)
+		t.Equal(
+			(match u.ReadByte() {
+				.Ok(b) => b
+				.Err(_) => 0u8
+			}) as I64,
+			0x5A,
+		)
 
 		usartRegs[0] = STM32F4_USART_SR_ORE
 		t.Assert(match u.ReadByte() {
@@ -388,12 +406,14 @@ fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
 	let timRegs = AllocZeroRegs(20)
 	fixed (timRegs) {
 		// SAFETY: `timRegs` is pinned by `fixed` and sized for TIM2-TIM5 offsets.
-		var pwm = unsafe { Stm32f4PwmChannel.FromBase(unsafe timRegs.AsPtr() as USize, 2u8) }
+		var pwm = unsafe {
+			Stm32f4PwmChannel.FromBase(unsafe timRegs.AsPtr() as USize, 2u8)
+		}
 		t.Assert(IsOkUnit(pwm.Configure(100000000u32, 20000u32)))
 		t.Equal(timRegs[0x28 / 4] as I64, 0)
 		t.Equal(timRegs[0x2C / 4] as I64, 4999)
 		t.Equal(pwm.MaxDuty() as I64, 4999)
-		t.Equal((timRegs[0x18 / 4] >> 8u32 & 0xFFu32) as I64, 0x68)
+		t.Equal(((timRegs[0x18 / 4] >> 8u32) & 0xFFu32) as I64, 0x68)
 		t.Equal(timRegs[0x14 / 4] as I64, 1)
 		t.Equal(timRegs[0x00 / 4] as I64, (STM32F4_TIM_CR1_ARPE | STM32F4_TIM_CR1_CEN) as I64)
 
@@ -411,11 +431,16 @@ fun TestStm32f4UsartTimAndSysTick(t: ^testing.Test) {
 	let stRegs = AllocZeroRegs(4)
 	fixed (stRegs) {
 		// SAFETY: `stRegs` is pinned by `fixed` and sized for SysTick CSR/RVR/CVR/CALIB.
-		let st = unsafe { Stm32f4SysTick.FromBase(unsafe stRegs.AsPtr() as USize, 100000000u32) }
+		let st = unsafe {
+			Stm32f4SysTick.FromBase(unsafe stRegs.AsPtr() as USize, 100000000u32)
+		}
 		t.Assert(IsOkUnit(st.ConfigureHz(1000u32, true)))
 		t.Equal(stRegs[1] as I64, 99999)
 		t.Equal(stRegs[2] as I64, 0)
-		t.Equal(stRegs[0] as I64, (STM32F4_SYSTICK_CSR_ENABLE | STM32F4_SYSTICK_CSR_TICKINT | STM32F4_SYSTICK_CSR_CLKSOURCE) as I64)
+		t.Equal(
+			stRegs[0] as I64,
+			(STM32F4_SYSTICK_CSR_ENABLE | STM32F4_SYSTICK_CSR_TICKINT | STM32F4_SYSTICK_CSR_CLKSOURCE) as I64,
+		)
 		t.Assert(!st.HasWrapped())
 		stRegs[0] = stRegs[0] | STM32F4_SYSTICK_CSR_COUNTFLAG
 		t.Assert(st.HasWrapped())
@@ -440,7 +465,7 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 		var led = unsafe { Esp32c3Pin.FromBases(gpioBase, muxBase, 8u8) }
 		t.Assert(IsOkUnit(led.Configure(.OutputPushPull)))
 		// IO_MUX_GPIO8 at offset 0x04 + 8*4 = 0x24 (word index 9)
-		t.Equal((muxRegs[9] >> ESP32C3_IO_MUX_MCU_SEL_SHIFT & 7u32) as I64, 1)
+		t.Equal(((muxRegs[9] >> ESP32C3_IO_MUX_MCU_SEL_SHIFT) & 7u32) as I64, 1)
 		// ENABLE_W1TS at offset 0x24 (word index 9)
 		t.Equal(gpioRegs[0x24 / 4] as I64, (1u32 << 8u32) as I64)
 
@@ -450,10 +475,10 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 		t.Equal(gpioRegs[0x0C / 4] as I64, (1u32 << 8u32) as I64)
 
 		// SAFETY: `gpioBase` and `muxBase` point to pinned mock register banks.
-		var btn = unsafe { Esp32c3Pin.FromBases(gpioBase, muxBase, 9u8) }
+		let btn = unsafe { Esp32c3Pin.FromBases(gpioBase, muxBase, 9u8) }
 		t.Assert(IsOkUnit(btn.Configure(.InputPullUp)))
 		t.Equal(gpioRegs[0x28 / 4] as I64, (1u32 << 9u32) as I64)
-		t.Assert(muxRegs[10] & (ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU) == ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU)
+		t.Assert((muxRegs[10] & (ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU)) == (ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU))
 
 		gpioRegs[0x3C / 4] = 1u32 << 9u32
 		t.Assert(match btn.ReadState() {
@@ -462,12 +487,12 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 		})
 
 		// SAFETY: `gpioBase` and `muxBase` point to pinned mock register banks.
-		var od = unsafe { Esp32c3Pin.FromBases(gpioBase, muxBase, 10u8) }
+		let od = unsafe { Esp32c3Pin.FromBases(gpioBase, muxBase, 10u8) }
 		t.Assert(IsOkUnit(od.Configure(.OutputOpenDrain)))
 		t.Equal(gpioRegs[(0x74 + 10 * 4) / 4] as I64, ESP32C3_GPIO_PIN_PAD_DRIVER as I64)
 
 		// SAFETY: `gpioBase` and `muxBase` point to pinned mock banks; pin 22 is rejected before MMIO access.
-		var invalid = unsafe { Esp32c3Pin.FromBases(gpioBase, muxBase, 22u8) }
+		let invalid = unsafe { Esp32c3Pin.FromBases(gpioBase, muxBase, 22u8) }
 		t.Assert(IsErrKind(invalid.Configure(.Input), HalError.InvalidPin))
 	}
 
@@ -494,7 +519,7 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 		t.Assert(IsOkUnit(u.Init(40000000u32, 115200u32)))
 		t.Equal(uartRegs[0x14 / 4] as I64, 0x0040015B)
 		t.Equal(uartRegs[0x20 / 4] as I64, ESP32C3_UART_CONF0_8N1 as I64)
-		t.Assert(uartRegs[0x80 / 4] & ESP32C3_UART_ID_REG_UPDATE != 0u32)
+		t.Assert((uartRegs[0x80 / 4] & ESP32C3_UART_ID_REG_UPDATE) != 0u32)
 		t.Equal(uartRegs[0x7C / 4] as I64, 0)
 		// RegDesc / RegField descriptors validate UART_CLKDIV, UART_CONF0 frame fields, and UART_ID.REG_UPDATE.
 		// SAFETY: `uartBase` points to the pinned 36-word mock UART register bank.
@@ -526,10 +551,13 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 		// Simulate RX FIFO with 1 byte
 		uartRegs[0x1C / 4] = 1u32
 		uartRegs[0] = 0x33u32
-		t.Equal((match u.ReadByte() {
-			.Ok(b) => b
-			.Err(_) => 0u8
-		}) as I64, 0x33)
+		t.Equal(
+			(match u.ReadByte() {
+				.Ok(b) => b
+				.Err(_) => 0u8
+			}) as I64,
+			0x33,
+		)
 	}
 
 	// TIMG0 54-bit Timer0 & Watchdog
@@ -539,10 +567,10 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 		let timg = unsafe { Esp32c3Timg.FromBase(unsafe timgRegs.AsPtr() as USize) }
 		t.Assert(IsErrKind(timg.ConfigureTimer0(1u16, true), HalError.InvalidConfig))
 		t.Assert(IsOkUnit(timg.ConfigureTimer0(80u16, true)))
-		t.Equal(timgRegs[0] as I64, (ESP32C3_TIMG_T0_INCREASE | ESP32C3_TIMG_T0_AUTORELOAD | 80u32 << 13u32) as I64)
+		t.Equal(timgRegs[0] as I64, (ESP32C3_TIMG_T0_INCREASE | ESP32C3_TIMG_T0_AUTORELOAD | (80u32 << 13u32)) as I64)
 
 		timg.EnableTimer0()
-		t.Assert(timgRegs[0] & ESP32C3_TIMG_T0_EN != 0u32)
+		t.Assert((timgRegs[0] & ESP32C3_TIMG_T0_EN) != 0u32)
 		timgRegs[1] = 0x12345678u32
 		timgRegs[2] = 0x00000005u32
 		t.Equal(timg.ReadTimer0() as I64, 0x0000000512345678)
@@ -551,10 +579,10 @@ fun TestEsp32c3Drivers(t: ^testing.Test) {
 		timg.SetAlarm0(0x00000001AABBCCDDu64)
 		t.Equal(timgRegs[0x10 / 4] as I64, 0xAABBCCDD)
 		t.Equal(timgRegs[0x14 / 4] as I64, 1)
-		t.Assert(timgRegs[0] & ESP32C3_TIMG_T0_ALARM_EN != 0u32)
+		t.Assert((timgRegs[0] & ESP32C3_TIMG_T0_ALARM_EN) != 0u32)
 
 		timg.DisableTimer0()
-		t.Assert(timgRegs[0] & ESP32C3_TIMG_T0_EN == 0u32)
+		t.Assert((timgRegs[0] & ESP32C3_TIMG_T0_EN) == 0u32)
 
 		timgRegs[0x48 / 4] = ESP32C3_TIMG_WDT_EN
 		timg.DisableWatchdog()
@@ -611,12 +639,12 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 		t.Equal(sioRegs[0x1C / 4] as I64, (1u32 << 25u32) as I64)
 
 		// SAFETY: All three bases point to pinned mock RP2040 register banks.
-		var txPin = unsafe { Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 0u8) }
+		let txPin = unsafe { Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 0u8) }
 		t.Assert(IsOkUnit(txPin.Configure(.Alternate(RP2040_FUNC_UART))))
 		t.Equal((bankRegs[1] & 0x1Fu32) as I64, RP2040_FUNC_UART as I64)
 
 		// SAFETY: All three bases point to pinned mock RP2040 register banks.
-		var inPin = unsafe { Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 14u8) }
+		let inPin = unsafe { Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 14u8) }
 		t.Assert(IsOkUnit(inPin.Configure(.Input)))
 		t.Equal(sioRegs[0x28 / 4] as I64, (1u32 << 14u32) as I64)
 		sioRegs[0x04 / 4] = 1u32 << 14u32
@@ -626,7 +654,7 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 		})
 
 		// SAFETY: All three bases point to pinned mock banks; pin 30 is rejected before MMIO access.
-		var badPin = unsafe { Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 30u8) }
+		let badPin = unsafe { Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 30u8) }
 		t.Assert(IsErrKind(badPin.Configure(.Input), HalError.InvalidPin))
 	}
 
@@ -685,10 +713,13 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 
 		uartRegs[0x18 / 4] = 0u32
 		uartRegs[0] = 0x7Eu32
-		t.Equal((match u.ReadByte() {
-			.Ok(b) => b
-			.Err(_) => 0u8
-		}) as I64, 0x7E)
+		t.Equal(
+			(match u.ReadByte() {
+				.Ok(b) => b
+				.Err(_) => 0u8
+			}) as I64,
+			0x7E,
+		)
 
 		uartRegs[0] = 0x7Eu32 | RP2040_UART_DR_OE
 		t.Assert(match u.ReadByte() {
@@ -719,7 +750,7 @@ fun TestRp2040Drivers(t: ^testing.Test) {
 		t.Assert(IsOkUnit(chA.SetDuty(10000u32)))
 		t.Assert(IsOkUnit(chB.SetDuty(50000u32)))
 		t.Equal((pwmRegs[0x5C / 4] & 0xFFFFu32) as I64, 10000)
-		t.Equal((pwmRegs[0x5C / 4] >> 16u32 & 0xFFFFu32) as I64, 50000)
+		t.Equal(((pwmRegs[0x5C / 4] >> 16u32) & 0xFFFFu32) as I64, 50000)
 
 		t.Assert(IsOkUnit(chB.Enable()))
 		t.Equal(pwmRegs[0x50 / 4] as I64, 1)
@@ -776,7 +807,7 @@ fun TestBoardPresetsAndTraitPolymorphism(t: ^testing.Test) {
 		t.Equal(espUartRegs[0] as I64, b'K' as I64)
 		t.Assert(IsOkUnit(SerialWriteSlice(var uart, b"\xAA\x55")))
 		t.Equal(espUartRegs[0] as I64, 0x55)
-		var stackPayload: Array[U8, 2] = [0x11u8, 0x22u8]
+		let stackPayload: Array[U8, 2] = [0x11u8, 0x22u8]
 		// SAFETY: `stackPayload` is a live 2-byte stack array matching `stackPayload.Len()`.
 		t.Assert(IsOkUnit(unsafe SerialWritePtr(var uart, stackPayload.AsPtr(), stackPayload.Len())))
 		t.Equal(espUartRegs[0] as I64, 0x22)
@@ -785,7 +816,9 @@ fun TestBoardPresetsAndTraitPolymorphism(t: ^testing.Test) {
 	let rpPwmRegs = AllocZeroRegs(48)
 	fixed (rpPwmRegs) {
 		// SAFETY: `rpPwmRegs` is pinned by `fixed` and sized for RP2040 PWM slice 0.
-		var pwm = unsafe { Rp2040PwmChannel.FromBase(unsafe rpPwmRegs.AsPtr() as USize, 0u8, false) }
+		var pwm = unsafe {
+			Rp2040PwmChannel.FromBase(unsafe rpPwmRegs.AsPtr() as USize, 0u8, false)
+		}
 		t.Assert(IsOkUnit(pwm.Configure(1u8, 0u8, 1000u16)))
 		t.Assert(IsOkUnit(SetPwmPercent(var pwm, 25u32)))
 		t.Equal((rpPwmRegs[0x0C / 4] & 0xFFFFu32) as I64, 250)
@@ -799,7 +832,7 @@ fun TestBoardPresetsAndTraitPolymorphism(t: ^testing.Test) {
 		.Err(_) => 0u8
 	}
 	t.Equal(spiOut as I64, 0x5A)
-	var spiBuf: Array[U8, 3] = [0x01u8, 0x02u8, 0x03u8]
+	let spiBuf: Array[U8, 3] = [0x01u8, 0x02u8, 0x03u8]
 	// SAFETY: `spiBuf` is a live 3-byte stack array matching `len = 3`.
 	t.Assert(IsOkUnit(unsafe spi.TransferInPlace(spiBuf.AsPtr(), 3)))
 	t.Equal(spiBuf[0] as I64, 0xFE)
@@ -846,29 +879,29 @@ fun TestP0Regressions(t: ^testing.Test) {
 		// GPIO14 pad register is at offset 0x04 + 14*4 = 0x3C (word index 15)
 		padsRegs[15] = RP2040_PADS_GPIO_SCHMITT | RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PDE
 		// SAFETY: All three bases point to pinned mock RP2040 register banks.
-		var pin = unsafe { Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 14u8) }
+		let pin = unsafe { Rp2040Pin.FromAllBases(sioBase, bankBase, padsBase, 14u8) }
 
 		t.Assert(IsOkUnit(pin.Configure(.InputPullUp)))
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE == 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_SCHMITT != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_IE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PUE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PDE) == 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_SCHMITT) != 0u32)
 
 		t.Assert(IsOkUnit(pin.Configure(.InputPullDown)))
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE == 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_IE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PDE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PUE) == 0u32)
 
 		t.Assert(IsOkUnit(pin.Configure(.Input)))
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
-		t.Assert(padsRegs[15] & (RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE) == 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_IE) != 0u32)
+		t.Assert((padsRegs[15] & (RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)) == 0u32)
 
 		t.Assert(IsOkUnit(pin.Configure(.OutputPushPull)))
-		t.Assert(padsRegs[15] & (RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE) == 0u32)
+		t.Assert((padsRegs[15] & (RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PUE | RP2040_PADS_GPIO_PDE)) == 0u32)
 
 		t.Assert(IsOkUnit(pin.SetPull(true, false)))
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE == 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PUE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PDE) == 0u32)
 
 		// FromBases defaults PADS_BANK0 to its standard hardware base and honors pull configuration
 		// when paired with an explicit/mock pads base.
@@ -878,19 +911,21 @@ fun TestP0Regressions(t: ^testing.Test) {
 		t.Assert(fromBasesPin.IsValid())
 		padsRegs[15] = RP2040_PADS_GPIO_SCHMITT | RP2040_PADS_GPIO_OD | RP2040_PADS_GPIO_PDE
 		// SAFETY: `padsBase` points to the pinned 32-word mock PADS_BANK0 register bank.
-		var pullPin = unsafe { fromBasesPin.WithPadsBase(padsBase) }
+		let pullPin = unsafe { fromBasesPin.WithPadsBase(padsBase) }
 		t.Assert(IsOkUnit(pullPin.Configure(.InputPullUp)))
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE == 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_IE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PUE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PDE) == 0u32)
 		t.Assert(IsOkUnit(pullPin.Configure(.InputPullDown)))
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_IE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PDE != 0u32)
-		t.Assert(padsRegs[15] & RP2040_PADS_GPIO_PUE == 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_IE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PDE) != 0u32)
+		t.Assert((padsRegs[15] & RP2040_PADS_GPIO_PUE) == 0u32)
 
 		// Explicit zero PADS_BANK0 base rejects pull programming and SIO pad modes cleanly
 		// SAFETY: Explicit zero `padsBank0Base` is checked and rejected before any pad register access.
-		let noPadsPin = unsafe { Rp2040Pin.FromBases(sioBase, bankBase, 14u8).WithPadsBase(0) }
+		let noPadsPin = unsafe {
+			Rp2040Pin.FromBases(sioBase, bankBase, 14u8).WithPadsBase(0)
+		}
 		t.Assert(IsErrKind(noPadsPin.SetPull(true, false), HalError.InvalidConfig))
 		t.Assert(IsErrKind(noPadsPin.Configure(.InputPullUp), HalError.InvalidConfig))
 		t.Assert(IsErrKind(noPadsPin.Configure(.InputPullDown), HalError.InvalidConfig))
@@ -903,22 +938,24 @@ fun TestP0Regressions(t: ^testing.Test) {
 	fixed (stmUsartRegs) {
 		stmUsartRegs[0x0C / 4] = STM32F4_USART_CR1_RXNEIE | STM32F4_USART_CR1_M | STM32F4_USART_CR1_PCE | STM32F4_USART_CR1_OVER8
 		// SAFETY: `stmUsartRegs` is pinned by `fixed` and sized for STM32F4 USART offsets.
-		let u = unsafe { Stm32f4Usart.FromBase(unsafe stmUsartRegs.AsPtr() as USize) }
+		let u = unsafe {
+			Stm32f4Usart.FromBase(unsafe stmUsartRegs.AsPtr() as USize)
+		}
 		t.Assert(IsOkUnit(u.Init(100000000u32, 115200u32)))
 		let cr1 = stmUsartRegs[0x0C / 4]
-		t.Assert(cr1 & STM32F4_USART_CR1_RXNEIE != 0u32)
-		t.Assert(cr1 & (STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE) == STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE)
-		t.Assert(cr1 & (STM32F4_USART_CR1_M | STM32F4_USART_CR1_PCE | STM32F4_USART_CR1_OVER8) == 0u32)
+		t.Assert((cr1 & STM32F4_USART_CR1_RXNEIE) != 0u32)
+		t.Assert((cr1 & (STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE)) == (STM32F4_USART_CR1_UE | STM32F4_USART_CR1_TE | STM32F4_USART_CR1_RE))
+		t.Assert((cr1 & (STM32F4_USART_CR1_M | STM32F4_USART_CR1_PCE | STM32F4_USART_CR1_OVER8)) == 0u32)
 	}
 
 	// MCU-3: Esp32c3Uart.Init preserves unrelated CONF0 bits (e.g. MEM_CLK_EN, LOOPBACK) while enforcing 8N1
 	// ESP32-C3 UART_CONF0 layout (ESP-IDF esp32c3 uart_reg.h): PARITY[0], PARITY_EN[1],
 	// BIT_NUM[3:2] = 3 (8 data bits), STOP_BIT_NUM[5:4] = 1 (1 stop bit), TXD_BRK=bit 8, IRDA=bits [16:9].
 	t.Equal(ESP32C3_UART_CONF0_8N1 as I64, 0x1C)
-	t.Equal((ESP32C3_UART_CONF0_8N1 >> ESP32C3_UART_CONF0_BIT_NUM_SHIFT & 0x3u32) as I64, 3)
-	t.Equal((ESP32C3_UART_CONF0_8N1 >> ESP32C3_UART_CONF0_STOP_BIT_SHIFT & 0x3u32) as I64, 1)
-	t.Assert(ESP32C3_UART_CONF0_8N1 & (ESP32C3_UART_CONF0_PARITY | ESP32C3_UART_CONF0_PARITY_EN) == 0u32)
-	t.Assert(ESP32C3_UART_CONF0_8N1 & (ESP32C3_UART_CONF0_TXD_BRK | ESP32C3_UART_CONF0_IRDA_DPLX | ESP32C3_UART_CONF0_IRDA_TX_EN) == 0u32)
+	t.Equal(((ESP32C3_UART_CONF0_8N1 >> ESP32C3_UART_CONF0_BIT_NUM_SHIFT) & 0x3u32) as I64, 3)
+	t.Equal(((ESP32C3_UART_CONF0_8N1 >> ESP32C3_UART_CONF0_STOP_BIT_SHIFT) & 0x3u32) as I64, 1)
+	t.Assert((ESP32C3_UART_CONF0_8N1 & (ESP32C3_UART_CONF0_PARITY | ESP32C3_UART_CONF0_PARITY_EN)) == 0u32)
+	t.Assert((ESP32C3_UART_CONF0_8N1 & (ESP32C3_UART_CONF0_TXD_BRK | ESP32C3_UART_CONF0_IRDA_DPLX | ESP32C3_UART_CONF0_IRDA_TX_EN)) == 0u32)
 	let espUartRegs = AllocZeroRegs(36)
 	fixed (espUartRegs) {
 		let loopbackBit: U32 = 1u32 << 14u32
@@ -926,23 +963,26 @@ fun TestP0Regressions(t: ^testing.Test) {
 		// SAFETY: `espUartRegs` is pinned by `fixed` and sized for ESP32-C3 UART offsets.
 		let u = unsafe { Esp32c3Uart.FromBase(unsafe espUartRegs.AsPtr() as USize) }
 		t.Assert(IsOkUnit(u.Init(40000000u32, 115200u32)))
-		t.Equal(espUartRegs[0x20 / 4] as I64, (ESP32C3_UART_CONF0_MEM_CLK_EN | loopbackBit | ESP32C3_UART_CONF0_8N1) as I64)
+		t.Equal(
+			espUartRegs[0x20 / 4] as I64,
+			(ESP32C3_UART_CONF0_MEM_CLK_EN | loopbackBit | ESP32C3_UART_CONF0_8N1) as I64,
+		)
 		// REG_UPDATE lives in UART_ID at 0x80; UART_DATE at 0x7C must remain untouched.
-		t.Assert(espUartRegs[0x80 / 4] & ESP32C3_UART_ID_REG_UPDATE != 0u32)
+		t.Assert((espUartRegs[0x80 / 4] & ESP32C3_UART_ID_REG_UPDATE) != 0u32)
 		t.Equal(espUartRegs[0x7C / 4] as I64, 0)
 	}
 
 	// MCU-4: Stm32f4Usart.Init clears CR2.STOP[13:12] for 1 stop bit while preserving unrelated CR2 bits
 	let stmCr2Regs = AllocZeroRegs(8)
 	fixed (stmCr2Regs) {
-		let preservedCr2: U32 = 1u32 << 11u32 | 1u32 << 9u32 | 1u32 << 8u32 | 1u32 << 7u32
-		stmCr2Regs[0x10 / 4] = 0x2u32 << 12u32 | preservedCr2
+		let preservedCr2: U32 = (1u32 << 11u32) | (1u32 << 9u32) | (1u32 << 8u32) | (1u32 << 7u32)
+		stmCr2Regs[0x10 / 4] = (0x2u32 << 12u32) | preservedCr2
 		// SAFETY: `stmCr2Regs` is pinned by `fixed` and sized for STM32F4 USART offsets.
 		let u = unsafe { Stm32f4Usart.FromBase(unsafe stmCr2Regs.AsPtr() as USize) }
 		t.Assert(IsOkUnit(u.Init(100000000u32, 115200u32)))
 		let cr2 = stmCr2Regs[0x10 / 4]
-		t.Assert(cr2 & STM32F4_USART_CR2_STOP_MASK == 0u32)
-		t.Assert(cr2 & preservedCr2 == preservedCr2)
+		t.Assert((cr2 & STM32F4_USART_CR2_STOP_MASK) == 0u32)
+		t.Assert((cr2 & preservedCr2) == preservedCr2)
 	}
 
 	// MCU-3: Rp2040Uart.Init preserves unrelated CR bits (e.g. LBE)
@@ -952,7 +992,10 @@ fun TestP0Regressions(t: ^testing.Test) {
 		// SAFETY: `rpUartRegs` is pinned by `fixed` and sized for RP2040 PL011 UART offsets.
 		let u = unsafe { Rp2040Uart.FromBase(unsafe rpUartRegs.AsPtr() as USize) }
 		t.Assert(IsOkUnit(u.Init(125000000u32, 115200u32)))
-		t.Equal(rpUartRegs[0x30 / 4] as I64, (RP2040_UART_CR_LBE | RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE) as I64)
+		t.Equal(
+			rpUartRegs[0x30 / 4] as I64,
+			(RP2040_UART_CR_LBE | RP2040_UART_CR_UARTEN | RP2040_UART_CR_TXE | RP2040_UART_CR_RXE) as I64,
+		)
 	}
 }
 
@@ -1000,14 +1043,20 @@ fun TestPureCalculationsAndRegisterDescriptors(t: ^testing.Test) {
 	t.Equal(Rp2040Uart.CrRxeField().Mask() as I64, RP2040_UART_CR_RXE as I64)
 
 	// STM32F4 BRR pure baud calculations & bounds
-	t.Equal((match Stm32f4Usart.ComputeBrr(16000000u32, 9600u32) {
-		.Ok(v) => v
-		.Err(_) => 0u32
-	}) as I64, 1667)
-	t.Equal((match Stm32f4Usart.ComputeBrr(100000000u32, 921600u32) {
-		.Ok(v) => v
-		.Err(_) => 0u32
-	}) as I64, 109)
+	t.Equal(
+		(match Stm32f4Usart.ComputeBrr(16000000u32, 9600u32) {
+			.Ok(v) => v
+			.Err(_) => 0u32
+		}) as I64,
+		1667,
+	)
+	t.Equal(
+		(match Stm32f4Usart.ComputeBrr(100000000u32, 921600u32) {
+			.Ok(v) => v
+			.Err(_) => 0u32
+		}) as I64,
+		109,
+	)
 	t.Assert(match Stm32f4Usart.ComputeBrr(1000000u32, 100000u32) {
 		.Ok(_) => false
 		.Err(e) => e == HalError.InvalidConfig
@@ -1035,15 +1084,21 @@ fun TestPureCalculationsAndRegisterDescriptors(t: ^testing.Test) {
 
 	// ESP32-C3 UART CLKDIV pure calculations & carry/bounds
 	// 40 MHz / 921600 = 43.4027... -> intDiv=43 (0x2B), frag=round(0.4027*16)=6 -> 0x0060002B
-	t.Equal((match Esp32c3Uart.ComputeClkDiv(40000000u32, 921600u32) {
-		.Ok(v) => v
-		.Err(_) => 0u32
-	}) as I64, 0x0060002B)
+	t.Equal(
+		(match Esp32c3Uart.ComputeClkDiv(40000000u32, 921600u32) {
+			.Ok(v) => v
+			.Err(_) => 0u32
+		}) as I64,
+		0x0060002B,
+	)
 	// Fractional rounding carry: 1000 / 32 = 31.25 -> no carry; 3199 / 100 = 31.99 -> frag=16 -> carry to intDiv=32, frag=0
-	t.Equal((match Esp32c3Uart.ComputeClkDiv(3199u32, 100u32) {
-		.Ok(v) => v
-		.Err(_) => 0u32
-	}) as I64, 32)
+	t.Equal(
+		(match Esp32c3Uart.ComputeClkDiv(3199u32, 100u32) {
+			.Ok(v) => v
+			.Err(_) => 0u32
+		}) as I64,
+		32,
+	)
 	t.Assert(match Esp32c3Uart.ComputeClkDiv(0u32, 115200u32) {
 		.Ok(_) => false
 		.Err(e) => e == HalError.InvalidConfig
@@ -1054,10 +1109,13 @@ fun TestPureCalculationsAndRegisterDescriptors(t: ^testing.Test) {
 	})
 
 	// RP2040 PL011 UART baud pure calculations & bounds
-	t.Equal((match Rp2040Uart.ComputeBaudDiv(125000000u32, 9600u32) {
-		.Ok(v) => v.ibrd
-		.Err(_) => 0u32
-	}) as I64, 813)
+	t.Equal(
+		(match Rp2040Uart.ComputeBaudDiv(125000000u32, 9600u32) {
+			.Ok(v) => v.ibrd
+			.Err(_) => 0u32
+		}) as I64,
+		813,
+	)
 	t.Assert(match Rp2040Uart.ComputeBaudDiv(0u32, 115200u32) {
 		.Ok(_) => false
 		.Err(e) => e == HalError.InvalidConfig

@@ -101,14 +101,20 @@ def Esp32c3Pin {
 	/// Configures IO_MUX function/pulls, GPIO output-enable (`ENABLE_W1TS`/`ENABLE_W1TC`), and open-drain driver bit.
 
 	pub fun Configure(self, mode: PinMode) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		let mask = Bit(self.pin as U32)
 		let ioMux = self.IoMuxReg()
 		match mode {
 			.Input => {
 				// SAFETY: `self.pin` is validated (`<= 21`); bases are valid ESP32-C3 hardware or caller-verified mock banks.
 				unsafe {
-					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.WriteField(
+						ESP32C3_IO_MUX_MCU_SEL_SHIFT,
+						ESP32C3_IO_MUX_MCU_SEL_WIDTH,
+						ESP32C3_IO_MUX_MCU_SEL_GPIO,
+					)
 					ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD, ESP32C3_IO_MUX_FUN_IE)
 					self.EnableW1tc().Write(mask)
 				}
@@ -116,7 +122,11 @@ def Esp32c3Pin {
 			.InputPullUp => {
 				// SAFETY: `self.pin` is validated (`<= 21`); bases are valid ESP32-C3 hardware or caller-verified mock banks.
 				unsafe {
-					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.WriteField(
+						ESP32C3_IO_MUX_MCU_SEL_SHIFT,
+						ESP32C3_IO_MUX_MCU_SEL_WIDTH,
+						ESP32C3_IO_MUX_MCU_SEL_GPIO,
+					)
 					ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPD, ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPU)
 					self.EnableW1tc().Write(mask)
 				}
@@ -124,7 +134,11 @@ def Esp32c3Pin {
 			.InputPullDown => {
 				// SAFETY: `self.pin` is validated (`<= 21`); bases are valid ESP32-C3 hardware or caller-verified mock banks.
 				unsafe {
-					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.WriteField(
+						ESP32C3_IO_MUX_MCU_SEL_SHIFT,
+						ESP32C3_IO_MUX_MCU_SEL_WIDTH,
+						ESP32C3_IO_MUX_MCU_SEL_GPIO,
+					)
 					ioMux.ModifyBits(ESP32C3_IO_MUX_FUN_WPU, ESP32C3_IO_MUX_FUN_IE | ESP32C3_IO_MUX_FUN_WPD)
 					self.EnableW1tc().Write(mask)
 				}
@@ -132,7 +146,11 @@ def Esp32c3Pin {
 			.OutputPushPull => {
 				// SAFETY: `self.pin` is validated (`<= 21`); bases are valid ESP32-C3 hardware or caller-verified mock banks.
 				unsafe {
-					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.WriteField(
+						ESP32C3_IO_MUX_MCU_SEL_SHIFT,
+						ESP32C3_IO_MUX_MCU_SEL_WIDTH,
+						ESP32C3_IO_MUX_MCU_SEL_GPIO,
+					)
 					ioMux.ClearBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD)
 					self.PinCfg().ClearBits(ESP32C3_GPIO_PIN_PAD_DRIVER)
 					self.EnableW1ts().Write(mask)
@@ -141,14 +159,20 @@ def Esp32c3Pin {
 			.OutputOpenDrain => {
 				// SAFETY: `self.pin` is validated (`<= 21`); bases are valid ESP32-C3 hardware or caller-verified mock banks.
 				unsafe {
-					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, ESP32C3_IO_MUX_MCU_SEL_GPIO)
+					ioMux.WriteField(
+						ESP32C3_IO_MUX_MCU_SEL_SHIFT,
+						ESP32C3_IO_MUX_MCU_SEL_WIDTH,
+						ESP32C3_IO_MUX_MCU_SEL_GPIO,
+					)
 					ioMux.ClearBits(ESP32C3_IO_MUX_FUN_WPU | ESP32C3_IO_MUX_FUN_WPD)
 					self.PinCfg().SetBits(ESP32C3_GPIO_PIN_PAD_DRIVER)
 					self.EnableW1ts().Write(mask)
 				}
 			}
 			.Alternate(funcSel) => {
-				if funcSel > ESP32C3_IO_MUX_MAX_FUNC { return .Err(.InvalidConfig) }
+				if funcSel > ESP32C3_IO_MUX_MAX_FUNC {
+					return .Err(.InvalidConfig)
+				}
 				// SAFETY: `self.pin` and `funcSel` are validated; `ioMux` targets this pin's IO_MUX register.
 				unsafe {
 					ioMux.WriteField(ESP32C3_IO_MUX_MCU_SEL_SHIFT, ESP32C3_IO_MUX_MCU_SEL_WIDTH, funcSel as U32)
@@ -161,7 +185,9 @@ def Esp32c3Pin {
 
 def Esp32c3Pin: OutputPin {
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; `GPIO_OUT_W1TS` is a write-1-to-set atomic MMIO register.
 		unsafe {
 			self.OutW1ts().Write(Bit(self.pin as U32))
@@ -170,7 +196,9 @@ def Esp32c3Pin: OutputPin {
 	}
 
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; `GPIO_OUT_W1TC` is a write-1-to-clear atomic MMIO register.
 		unsafe {
 			self.OutW1tc().Write(Bit(self.pin as U32))
@@ -186,7 +214,9 @@ def Esp32c3Pin: OutputPin {
 	}
 
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `GPIO_OUT` latch from valid GPIO register bank.
 		let isHigh = unsafe { self.Out().TestBits(Bit(self.pin as U32)) }
 		if isHigh {
@@ -199,20 +229,26 @@ def Esp32c3Pin: OutputPin {
 
 def Esp32c3Pin: InputPin {
 	pub fun ReadState(self) -> Result[PinState, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `GPIO_IN` register from valid GPIO register bank.
 		let high = unsafe { self.InReg().TestBits(Bit(self.pin as U32)) }
 		.Ok(PinState.FromBool(high))
 	}
 
 	pub fun IsHigh(self) -> Result[Bool, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `GPIO_IN` register from valid GPIO register bank.
 		.Ok(unsafe { self.InReg().TestBits(Bit(self.pin as U32)) })
 	}
 
 	pub fun IsLow(self) -> Result[Bool, HalError] {
-		if !self.IsValid() { return .Err(.InvalidPin) }
+		if !self.IsValid() {
+			return .Err(.InvalidPin)
+		}
 		// SAFETY: `self.pin` is validated; reads `GPIO_IN` register from valid GPIO register bank.
 		.Ok(!(unsafe { self.InReg().TestBits(Bit(self.pin as U32)) }))
 	}
