@@ -4,7 +4,7 @@
 
 面向 [Lin](https://github.com/linlang-dev/lin) 编程语言的纯 Lin、零 GC（`@NoGC`）、裸机（`bare = true`）MCU 与开发板硬件抽象层（HAL）。
 
-零外部依赖、零 FFI（`[pure]`）、库代码中零 `std` 导入，并已验证可交叉编译生成 `thumbv7em-none`（ARM Cortex-M）与 `riscv32-none`（RISC-V 32）的 ELF/BIN/HEX 固件镜像。
+零外部依赖、零 FFI（`[pure]`）、库代码中零 `std` 导入，并已验证可交叉编译生成 `thumbv7em-none`（ARM Cortex-M）与 `riscv32-none`（RISC-V 32）的 ELF/BIN/HEX 固件镜像。要求 Lin `>=0.22.0`（`0.2.5` 已清零 `WARN005` 告警）。
 
 ## 功能特性
 
@@ -45,8 +45,10 @@ entry = "src"
 bare = true
 
 [dependencies]
-hal = { pkg = "lin-community/mcu-hal" }
+hal = { pkg = "lin-community/mcu-hal", version = "0.2.5" }
 ```
+
+要求 Lin `>=0.22.0`。
 
 ## 使用示例（裸机）
 

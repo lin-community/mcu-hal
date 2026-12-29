@@ -1,8 +1,10 @@
 # mcu-hal
 
+English | [简体中文](README.zh-CN.md)
+
 Pure-Lin, zero-GC (`@NoGC`), bare-metal (`bare = true`) MCU & Board Hardware Abstraction Layer (HAL) for the [Lin](https://github.com/linlang-dev/lin) programming language.
 
-Zero external dependencies, zero FFI (`[pure]`), zero `std` imports in library code, and verified cross-compilation to `thumbv7em-none` (ARM Cortex-M) and `riscv32-none` (RISC-V 32) ELF/BIN/HEX firmware images.
+Zero external dependencies, zero FFI (`[pure]`), zero `std` imports in library code, and verified cross-compilation to `thumbv7em-none` (ARM Cortex-M) and `riscv32-none` (RISC-V 32) ELF/BIN/HEX firmware images. Requires Lin `>=0.22.0` (`0.2.5` clears `WARN005` diagnostics).
 
 ## Features
 
@@ -44,8 +46,10 @@ entry = "src"
 bare = true
 
 [dependencies]
-hal = { pkg = "lin-community/mcu-hal", version = "0.2.2" }
+hal = { pkg = "lin-community/mcu-hal", version = "0.2.5" }
 ```
+
+Requires Lin `>=0.22.0`.
 
 ## Usage (Bare-Metal)
 
