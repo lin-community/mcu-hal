@@ -23,6 +23,7 @@ pub struct Rp2040PwmTiming {
 /// Calculated RP2040 PWM integer clock divider (`divInt` in `1..=255`) and wrap value (`top`).
 
 /// Computes optimal `divInt` and `TOP` for a target RP2040 PWM frequency (RP2040 Datasheet Section 4.5.2.6).
+@Inline
 pub fun Rp2040ComputePwmTiming(sysClkHz: U32, pwmFreqHz: U32) -> Result[Rp2040PwmTiming, HalError] {
 	if sysClkHz == 0u32 || pwmFreqHz == 0u32 {
 		return .Err(.InvalidConfig)
@@ -31,11 +32,15 @@ pub fun Rp2040ComputePwmTiming(sysClkHz: U32, pwmFreqHz: U32) -> Result[Rp2040Pw
 	if totalTicks < 2u64 {
 		return .Err(.InvalidConfig)
 	}
-	let divInt = (totalTicks - 1u64) / 65536u64 + 1u64
+	let divInt = ((totalTicks - 1u64) >> 16u64) + 1u64
 	if divInt > 255u64 {
 		return .Err(.InvalidConfig)
 	}
-	let top = totalTicks / divInt - 1u64
+	let top = if divInt == 1u64 {
+		totalTicks - 1u64
+	} else {
+		totalTicks / divInt - 1u64
+	}
 	if top == 0u64 || top > 65535u64 {
 		return .Err(.InvalidConfig)
 	}

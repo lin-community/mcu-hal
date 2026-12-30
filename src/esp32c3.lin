@@ -2,6 +2,8 @@
 //! Register maps follow Espressif ESP32-C3 Technical Reference Manual (Section 5.14).
 @file:NoGC
 
+import core.mmio
+
 pub const ESP32C3_GPIO_BASE: USize = 0x60004000
 pub const ESP32C3_IO_MUX_BASE: USize = 0x60009000
 pub const ESP32C3_MAX_GPIO: U8 = 21u8
@@ -58,34 +60,42 @@ def Esp32c3Pin {
 		self.ioMuxBase
 	}
 
+	@Inline
 	pub fun IsValid(self) -> Bool {
 		self.pin <= ESP32C3_MAX_GPIO
 	}
 
+	@Inline
 	pub fun Out(self) -> Reg32 {
 		Reg32.New(self.gpioBase, ESP32C3_GPIO_OUT)
 	}
 
+	@Inline
 	pub fun OutW1ts(self) -> Reg32 {
 		Reg32.New(self.gpioBase, ESP32C3_GPIO_OUT_W1TS)
 	}
 
+	@Inline
 	pub fun OutW1tc(self) -> Reg32 {
 		Reg32.New(self.gpioBase, ESP32C3_GPIO_OUT_W1TC)
 	}
 
+	@Inline
 	pub fun Enable(self) -> Reg32 {
 		Reg32.New(self.gpioBase, ESP32C3_GPIO_ENABLE)
 	}
 
+	@Inline
 	pub fun EnableW1ts(self) -> Reg32 {
 		Reg32.New(self.gpioBase, ESP32C3_GPIO_ENABLE_W1TS)
 	}
 
+	@Inline
 	pub fun EnableW1tc(self) -> Reg32 {
 		Reg32.New(self.gpioBase, ESP32C3_GPIO_ENABLE_W1TC)
 	}
 
+	@Inline
 	pub fun InReg(self) -> Reg32 {
 		Reg32.New(self.gpioBase, ESP32C3_GPIO_IN)
 	}
@@ -184,28 +194,31 @@ def Esp32c3Pin {
 }
 
 def Esp32c3Pin: OutputPin {
+	@Inline
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; `GPIO_OUT_W1TS` is a write-1-to-set atomic MMIO register.
+		// SAFETY: `self.pin` is validated (`<= 21`); `GPIO_OUT_W1TS` is a write-1-to-set atomic MMIO register.
 		unsafe {
-			self.OutW1ts().Write(Bit(self.pin as U32))
+			self.OutW1ts().Write(1u32 << (self.pin as U32))
 		}
 		.Ok(.())
 	}
 
+	@Inline
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; `GPIO_OUT_W1TC` is a write-1-to-clear atomic MMIO register.
+		// SAFETY: `self.pin` is validated (`<= 21`); `GPIO_OUT_W1TC` is a write-1-to-clear atomic MMIO register.
 		unsafe {
-			self.OutW1tc().Write(Bit(self.pin as U32))
+			self.OutW1tc().Write(1u32 << (self.pin as U32))
 		}
 		.Ok(.())
 	}
 
+	@Inline
 	pub fun SetState(var self, state: PinState) -> Result[Unit, HalError] {
 		match state {
 			.High => self.SetHigh()
@@ -213,17 +226,23 @@ def Esp32c3Pin: OutputPin {
 		}
 	}
 
+	@Inline
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() {
+		if self.pin > ESP32C3_MAX_GPIO {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; reads `GPIO_OUT` latch from valid GPIO register bank.
-		let isHigh = unsafe { self.Out().TestBits(Bit(self.pin as U32)) }
-		if isHigh {
-			self.SetLow()
-		} else {
-			self.SetHigh()
+		let mask = 1u32 << (self.pin as U32)
+		// SAFETY: `self.pin` is validated (`<= 21`); reads `GPIO_OUT` latch and toggles via W1TC/W1TS.
+		unsafe {
+			let out = mmio.Reg32.FromAddr(self.gpioBase + ESP32C3_GPIO_OUT).Read()
+			let regOff = if (out & mask) != 0u32 {
+				ESP32C3_GPIO_OUT_W1TC
+			} else {
+				ESP32C3_GPIO_OUT_W1TS
+			}
+			mmio.Reg32.FromAddr(self.gpioBase + regOff).Write(mask)
 		}
+		.Ok(.())
 	}
 }
 

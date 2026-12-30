@@ -176,6 +176,7 @@ pub trait DelayUs {
 }
 
 /// Returns a 32-bit mask with bit `n` set (`1u32 << n`, or `0` if `n >= 32`).
+@Inline
 pub fun Bit(n: U32) -> U32 {
 	if n >= 32u32 {
 		return 0u32
@@ -184,6 +185,7 @@ pub fun Bit(n: U32) -> U32 {
 }
 
 /// Returns a 32-bit contiguous bitmask of `width` ones shifted left by `shift`.
+@Inline
 pub fun BitMask(shift: U32, width: U32) -> U32 {
 	if width == 0u32 || shift >= 32u32 {
 		return 0u32
@@ -206,24 +208,28 @@ def Reg32 {
 	/// Supports both real hardware physical addresses and host mock-memory buffers for unit tests.
 
 	/// Creates a `Reg32` at `base + offset`.
+	@Inline
 	pub fun New(base: USize, offset: USize) -> Reg32 {
 		Reg32{ base: base; offset: offset }
 	}
 
 	/// Creates a `Reg32` at an absolute address (`offset = 0`).
 
+	@Inline
 	pub fun At(addr: USize) -> Reg32 {
 		Reg32{ base: addr; offset: 0 }
 	}
 
 	/// Creates a `Reg32` from a host/mock `*U32` base pointer plus a byte `offset`.
 
+	@Inline
 	pub fun FromPtr(base: *U32, offset: USize) -> Reg32 {
 		Reg32{ base: base as USize; offset: offset }
 	}
 
 	/// Returns the effective address (`base + offset`).
 
+	@Inline
 	pub fun Addr(self) -> USize {
 		self.base + self.offset
 	}
@@ -231,90 +237,99 @@ def Reg32 {
 	/// Performs a volatile 32-bit read via `core.mmio.Reg32`.
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned 32-bit readable MMIO address.
+	@Inline
 	pub unsafe fun Read(self) -> U32 {
-		// SAFETY: Enclosing unsafe contract guarantees `self.Addr()` is a valid aligned MMIO register.
+		// SAFETY: Enclosing unsafe contract guarantees `self.base + self.offset` is a valid aligned MMIO register.
 		unsafe {
-			mmio.Reg32.FromAddr(self.Addr()).Read()
+			mmio.Reg32.FromAddr(self.base + self.offset).Read()
 		}
 	}
 
 	/// Performs a volatile 32-bit write via `core.mmio.Reg32`.
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned 32-bit writable MMIO address.
+	@Inline
 	pub unsafe fun Write(self, val: U32) {
-		// SAFETY: Enclosing unsafe contract guarantees `self.Addr()` is a valid aligned MMIO register.
+		// SAFETY: Enclosing unsafe contract guarantees `self.base + self.offset` is a valid aligned MMIO register.
 		unsafe {
-			mmio.Reg32.FromAddr(self.Addr()).Write(val)
+			mmio.Reg32.FromAddr(self.base + self.offset).Write(val)
 		}
 	}
 
 	/// Sets all bits present in `mask` (`reg |= mask`).
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned MMIO address with exclusive access.
+	@Inline
 	pub unsafe fun SetBits(self, mask: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees valid exclusive MMIO RMW access.
 		unsafe {
-			mmio.Reg32.FromAddr(self.Addr()).SetBits(mask)
+			mmio.Reg32.FromAddr(self.base + self.offset).SetBits(mask)
 		}
 	}
 
 	/// Clears all bits present in `mask` (`reg &= ~mask`).
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned MMIO address with exclusive access.
+	@Inline
 	pub unsafe fun ClearBits(self, mask: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees valid exclusive MMIO RMW access.
 		unsafe {
-			mmio.Reg32.FromAddr(self.Addr()).ClearBits(mask)
+			mmio.Reg32.FromAddr(self.base + self.offset).ClearBits(mask)
 		}
 	}
 
 	/// Clears `clearMask` bits and sets `setMask` bits (`reg = (reg & ~clearMask) | setMask`).
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned MMIO address with exclusive access.
+	@Inline
 	pub unsafe fun ModifyBits(self, clearMask: U32, setMask: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees valid exclusive MMIO RMW access.
 		unsafe {
-			mmio.Reg32.FromAddr(self.Addr()).Modify(clearMask, setMask)
+			mmio.Reg32.FromAddr(self.base + self.offset).Modify(clearMask, setMask)
 		}
 	}
 
 	/// Reads a bitfield of `width` bits starting at `shift`.
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned 32-bit readable MMIO address.
+	@Inline
 	pub unsafe fun ReadField(self, shift: U32, width: U32) -> U32 {
-		// SAFETY: Enclosing unsafe contract guarantees `self.Addr()` is a valid aligned MMIO register.
+		// SAFETY: Enclosing unsafe contract guarantees `self.base + self.offset` is a valid aligned MMIO register.
 		unsafe {
-			mmio.Reg32.FromAddr(self.Addr()).ReadBits(shift, width)
+			mmio.Reg32.FromAddr(self.base + self.offset).ReadBits(shift, width)
 		}
 	}
 
 	/// Writes `val` into a bitfield of `width` bits starting at `shift`.
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned MMIO address with exclusive access.
+	@Inline
 	pub unsafe fun WriteField(self, shift: U32, width: U32, val: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees valid exclusive MMIO RMW access.
 		unsafe {
-			mmio.Reg32.FromAddr(self.Addr()).WriteBits(shift, width, val)
+			mmio.Reg32.FromAddr(self.base + self.offset).WriteBits(shift, width, val)
 		}
 	}
 
 	/// Returns `true` if all bits in `mask` are currently set.
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned 32-bit readable MMIO address.
+	@Inline
 	pub unsafe fun TestBits(self, mask: U32) -> Bool {
-		// SAFETY: Enclosing unsafe contract guarantees `self.Addr()` is a valid aligned MMIO register.
+		// SAFETY: Enclosing unsafe contract guarantees `self.base + self.offset` is a valid aligned MMIO register.
 		unsafe {
-			(self.Read() & mask) == mask
+			(mmio.Reg32.FromAddr(self.base + self.offset).Read() & mask) == mask
 		}
 	}
 
 	/// Returns `true` if any bit in `mask` is currently set.
 
 	// SAFETY: Caller must guarantee `self.Addr()` is a valid aligned 32-bit readable MMIO address.
+	@Inline
 	pub unsafe fun AnyBits(self, mask: U32) -> Bool {
-		// SAFETY: Enclosing unsafe contract guarantees `self.Addr()` is a valid aligned MMIO register.
+		// SAFETY: Enclosing unsafe contract guarantees `self.base + self.offset` is a valid aligned MMIO register.
 		unsafe {
-			(self.Read() & mask) != 0u32
+			(mmio.Reg32.FromAddr(self.base + self.offset).Read() & mask) != 0u32
 		}
 	}
 
@@ -368,15 +383,18 @@ pub struct RegDesc {
 def RegDesc {
 	/// Relative 32-bit register offset descriptor reusable across peripheral instances.
 
+	@Inline
 	pub fun New(offset: USize) -> RegDesc {
 		RegDesc{ offset: offset }
 	}
 
+	@Inline
 	pub fun At(self, base: USize) -> Reg32 {
 		Reg32.New(base, self.offset)
 	}
 
 	// SAFETY: Caller must guarantee `base + self.offset` is a valid aligned readable MMIO register.
+	@Inline
 	pub unsafe fun Read(self, base: USize) -> U32 {
 		// SAFETY: Enclosing unsafe contract guarantees `base + self.offset` is valid for MMIO read.
 		unsafe {
@@ -385,6 +403,7 @@ def RegDesc {
 	}
 
 	// SAFETY: Caller must guarantee `base + self.offset` is a valid aligned writable MMIO register.
+	@Inline
 	pub unsafe fun Write(self, base: USize, val: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees `base + self.offset` is valid for MMIO write.
 		unsafe {
@@ -393,6 +412,7 @@ def RegDesc {
 	}
 
 	// SAFETY: Caller must guarantee `base + self.offset` is a valid exclusive aligned MMIO register.
+	@Inline
 	pub unsafe fun SetBits(self, base: USize, mask: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees valid exclusive MMIO RMW access.
 		unsafe {
@@ -401,6 +421,7 @@ def RegDesc {
 	}
 
 	// SAFETY: Caller must guarantee `base + self.offset` is a valid exclusive aligned MMIO register.
+	@Inline
 	pub unsafe fun ClearBits(self, base: USize, mask: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees valid exclusive MMIO RMW access.
 		unsafe {
@@ -409,6 +430,7 @@ def RegDesc {
 	}
 
 	// SAFETY: Caller must guarantee `base + self.offset` is a valid exclusive aligned MMIO register.
+	@Inline
 	pub unsafe fun ModifyBits(self, base: USize, clearMask: U32, setMask: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees valid exclusive MMIO RMW access.
 		unsafe {
@@ -426,15 +448,18 @@ pub struct RegField {
 def RegField {
 	/// Relative 32-bit register bitfield descriptor (`offset`, `shift`, `width`).
 
+	@Inline
 	pub fun New(offset: USize, shift: U32, width: U32) -> RegField {
 		RegField{ offset: offset; shift: shift; width: width }
 	}
 
+	@Inline
 	pub fun Mask(self) -> U32 {
 		BitMask(self.shift, self.width)
 	}
 
 	// SAFETY: Caller must guarantee `base + self.offset` is a valid aligned readable MMIO register.
+	@Inline
 	pub unsafe fun Read(self, base: USize) -> U32 {
 		// SAFETY: Enclosing unsafe contract guarantees `base + self.offset` is valid for MMIO read.
 		unsafe {
@@ -443,6 +468,7 @@ def RegField {
 	}
 
 	// SAFETY: Caller must guarantee `base + self.offset` is a valid exclusive aligned MMIO register.
+	@Inline
 	pub unsafe fun Write(self, base: USize, val: U32) {
 		// SAFETY: Enclosing unsafe contract guarantees valid exclusive MMIO RMW access.
 		unsafe {

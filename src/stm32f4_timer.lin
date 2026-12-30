@@ -43,6 +43,7 @@ pub struct Stm32f4PwmTiming {
 /// Calculated STM32F4 timer prescaler (`PSC`) and auto-reload (`ARR`) values.
 
 /// Computes optimal 16-bit `PSC` and `ARR` for a target PWM frequency on TIM2-TIM5.
+@Inline
 pub fun Stm32f4ComputePwmTiming(timerClkHz: U32, pwmFreqHz: U32) -> Result[Stm32f4PwmTiming, HalError] {
 	if timerClkHz == 0u32 || pwmFreqHz == 0u32 {
 		return .Err(.InvalidConfig)
@@ -51,11 +52,15 @@ pub fun Stm32f4ComputePwmTiming(timerClkHz: U32, pwmFreqHz: U32) -> Result[Stm32
 	if totalTicks < 2u64 {
 		return .Err(.InvalidConfig)
 	}
-	let psc = (totalTicks - 1u64) / 65536u64
+	let psc = (totalTicks - 1u64) >> 16u64
 	if psc > 65535u64 {
 		return .Err(.InvalidConfig)
 	}
-	let arr = totalTicks / (psc + 1u64) - 1u64
+	let arr = if psc == 0u64 {
+		totalTicks - 1u64
+	} else {
+		totalTicks / (psc + 1u64) - 1u64
+	}
 	if arr == 0u64 || arr > 65535u64 {
 		return .Err(.InvalidConfig)
 	}

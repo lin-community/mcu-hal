@@ -2,6 +2,8 @@
 //! Register maps follow Raspberry Pi RP2040 Datasheet (Sections 2.3.1.7, 2.14.3, 2.19.6).
 @file:NoGC
 
+import core.mmio
+
 pub const RP2040_SIO_BASE: USize = 0xD0000000
 pub const RP2040_IO_BANK0_BASE: USize = 0x40014000
 pub const RP2040_PADS_BANK0_BASE: USize = 0x4001C000
@@ -179,40 +181,49 @@ def Rp2040Pin {
 		self.padsBank0Base
 	}
 
+	@Inline
 	pub fun IsValid(self) -> Bool {
 		self.pin <= RP2040_MAX_GPIO
 	}
 
+	@Inline
 	pub fun CtrlReg(self) -> Reg32 {
 		Reg32.New(self.ioBank0Base, self.pin as USize * RP2040_IO_BANK0_CTRL_STRIDE + RP2040_IO_BANK0_CTRL_OFFSET)
 	}
 
 	/// Returns the `PADS_BANK0: GPIOx` register descriptor (`0x004 + pin * 4`, RP2040 Datasheet Section 2.19.6.3).
 
+	@Inline
 	pub fun PadCtrlReg(self) -> Reg32 {
 		Reg32.New(self.padsBank0Base, RP2040_PADS_GPIO_BASE + self.pin as USize * 4)
 	}
 
+	@Inline
 	pub fun GpioIn(self) -> Reg32 {
 		Reg32.New(self.sioBase, RP2040_SIO_GPIO_IN)
 	}
 
+	@Inline
 	pub fun GpioOutSet(self) -> Reg32 {
 		Reg32.New(self.sioBase, RP2040_SIO_GPIO_OUT_SET)
 	}
 
+	@Inline
 	pub fun GpioOutClr(self) -> Reg32 {
 		Reg32.New(self.sioBase, RP2040_SIO_GPIO_OUT_CLR)
 	}
 
+	@Inline
 	pub fun GpioOutXor(self) -> Reg32 {
 		Reg32.New(self.sioBase, RP2040_SIO_GPIO_OUT_XOR)
 	}
 
+	@Inline
 	pub fun GpioOeSet(self) -> Reg32 {
 		Reg32.New(self.sioBase, RP2040_SIO_GPIO_OE_SET)
 	}
 
+	@Inline
 	pub fun GpioOeClr(self) -> Reg32 {
 		Reg32.New(self.sioBase, RP2040_SIO_GPIO_OE_CLR)
 	}
@@ -337,28 +348,31 @@ def Rp2040Pin {
 }
 
 def Rp2040Pin: OutputPin {
+	@Inline
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; `GPIO_OUT_SET` is an atomic write-1-to-set SIO register.
+		// SAFETY: `self.pin` is validated (`<= 29`); `GPIO_OUT_SET` is an atomic write-1-to-set SIO register.
 		unsafe {
-			self.GpioOutSet().Write(Bit(self.pin as U32))
+			self.GpioOutSet().Write(1u32 << (self.pin as U32))
 		}
 		.Ok(.())
 	}
 
+	@Inline
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; `GPIO_OUT_CLR` is an atomic write-1-to-clear SIO register.
+		// SAFETY: `self.pin` is validated (`<= 29`); `GPIO_OUT_CLR` is an atomic write-1-to-clear SIO register.
 		unsafe {
-			self.GpioOutClr().Write(Bit(self.pin as U32))
+			self.GpioOutClr().Write(1u32 << (self.pin as U32))
 		}
 		.Ok(.())
 	}
 
+	@Inline
 	pub fun SetState(var self, state: PinState) -> Result[Unit, HalError] {
 		match state {
 			.High => self.SetHigh()
@@ -366,13 +380,16 @@ def Rp2040Pin: OutputPin {
 		}
 	}
 
+	@Inline
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() {
+		if self.pin > RP2040_MAX_GPIO {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; `GPIO_OUT_XOR` is an atomic toggle SIO register.
+		// SAFETY: `self.pin` is validated (`<= 29`); `GPIO_OUT_XOR` is an atomic toggle SIO register.
 		unsafe {
-			self.GpioOutXor().Write(Bit(self.pin as U32))
+			mmio.Reg32
+				.FromAddr(self.sioBase + RP2040_SIO_GPIO_OUT_XOR)
+				.Write(1u32 << (self.pin as U32))
 		}
 		.Ok(.())
 	}

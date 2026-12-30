@@ -46,7 +46,7 @@ entry = "src"
 bare = true
 
 [dependencies]
-hal = { pkg = "lin-community/mcu-hal", version = "0.2.5" }
+hal = { pkg = "lin-community/mcu-hal", version = "0.2.6" }
 ```
 
 Requires Lin `>=0.22.0`.
@@ -117,6 +117,17 @@ lin fmt --check
 lin check --deny-warnings
 lin test --no-cache
 ```
+
+## Benchmarks
+
+Measured back-to-back with `lin bench --opt speed --samples 5 --time 200ms .` on `aarch64-macos` (`Lin 0.22.0-rc.1`):
+
+| Benchmark | `0.2.5` Baseline | `0.2.6` Optimized | Speedup | B/op | allocs/op |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `BenchMockGpioToggle` | `77.1 ns` | **`46.0 ns`** | **1.68×** | `0 B` | `0` |
+| `BenchMockReg32Bitfield` | `26.9 ns` | **`23.6 ns`** | **1.14×** | `0 B` | `0` |
+| `BenchBaudAndClkDivCalcs` | `18.8 ns` | **`18.7 ns`** | parity | `0 B` | `0` |
+| `BenchPwmTimingCalcs` | `16.1 ns` | **`16.2 ns`** | parity | `0 B` | `0` |
 
 ## License
 

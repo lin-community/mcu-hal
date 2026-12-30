@@ -2,6 +2,8 @@
 //! Register maps follow STMicroelectronics RM0368 / RM0090 (STM32F401/F411/F407).
 @file:NoGC
 
+import core.mmio
+
 pub const STM32F4_RCC_BASE: USize = 0x40023800
 pub const STM32F4_GPIOA_BASE: USize = 0x40020000
 pub const STM32F4_GPIO_STRIDE: USize = 0x400
@@ -202,34 +204,42 @@ def Stm32f4Pin {
 		self.base
 	}
 
+	@Inline
 	pub fun IsValid(self) -> Bool {
 		self.pin <= STM32F4_GPIO_MAX_PIN
 	}
 
+	@Inline
 	pub fun Moder(self) -> Reg32 {
 		Reg32.New(self.base, STM32F4_GPIO_MODER)
 	}
 
+	@Inline
 	pub fun Otyper(self) -> Reg32 {
 		Reg32.New(self.base, STM32F4_GPIO_OTYPER)
 	}
 
+	@Inline
 	pub fun Ospeedr(self) -> Reg32 {
 		Reg32.New(self.base, STM32F4_GPIO_OSPEEDR)
 	}
 
+	@Inline
 	pub fun Pupdr(self) -> Reg32 {
 		Reg32.New(self.base, STM32F4_GPIO_PUPDR)
 	}
 
+	@Inline
 	pub fun Idr(self) -> Reg32 {
 		Reg32.New(self.base, STM32F4_GPIO_IDR)
 	}
 
+	@Inline
 	pub fun Odr(self) -> Reg32 {
 		Reg32.New(self.base, STM32F4_GPIO_ODR)
 	}
 
+	@Inline
 	pub fun Bsrr(self) -> Reg32 {
 		Reg32.New(self.base, STM32F4_GPIO_BSRR)
 	}
@@ -341,28 +351,31 @@ def Stm32f4Pin {
 }
 
 def Stm32f4Pin: OutputPin {
+	@Inline
 	pub fun SetHigh(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; `BSRR` lower half atomically sets the pin.
+		// SAFETY: `self.pin` is validated (`<= 15`); `BSRR` lower half atomically sets the pin.
 		unsafe {
-			self.Bsrr().Write(Bit(self.pin as U32))
+			self.Bsrr().Write(1u32 << (self.pin as U32))
 		}
 		.Ok(.())
 	}
 
+	@Inline
 	pub fun SetLow(var self) -> Result[Unit, HalError] {
 		if !self.IsValid() {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; `BSRR` upper half atomically resets the pin.
+		// SAFETY: `self.pin` is validated (`<= 15`); `BSRR` upper half atomically resets the pin.
 		unsafe {
-			self.Bsrr().Write(Bit(self.pin as U32 + STM32F4_GPIO_BSRR_RESET_SHIFT))
+			self.Bsrr().Write(1u32 << (self.pin as U32 + STM32F4_GPIO_BSRR_RESET_SHIFT))
 		}
 		.Ok(.())
 	}
 
+	@Inline
 	pub fun SetState(var self, state: PinState) -> Result[Unit, HalError] {
 		match state {
 			.High => self.SetHigh()
@@ -370,17 +383,23 @@ def Stm32f4Pin: OutputPin {
 		}
 	}
 
+	@Inline
 	pub fun Toggle(var self) -> Result[Unit, HalError] {
-		if !self.IsValid() {
+		if self.pin > STM32F4_GPIO_MAX_PIN {
 			return .Err(.InvalidPin)
 		}
-		// SAFETY: `self.pin` is validated; reads `ODR` output latch from valid GPIO bank.
-		let isHigh = unsafe { self.Odr().TestBits(Bit(self.pin as U32)) }
-		if isHigh {
-			self.SetLow()
-		} else {
-			self.SetHigh()
+		let mask = 1u32 << (self.pin as U32)
+		// SAFETY: `self.pin` is validated (`<= 15`); reads `ODR` latch and atomically toggles via `BSRR`.
+		unsafe {
+			let odr = mmio.Reg32.FromAddr(self.base + STM32F4_GPIO_ODR).Read()
+			let bsrrVal = if (odr & mask) != 0u32 {
+				mask << STM32F4_GPIO_BSRR_RESET_SHIFT
+			} else {
+				mask
+			}
+			mmio.Reg32.FromAddr(self.base + STM32F4_GPIO_BSRR).Write(bsrrVal)
 		}
+		.Ok(.())
 	}
 }
 

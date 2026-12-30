@@ -144,9 +144,9 @@ def Rp2040Uart {
 		if clkPeriHz == 0u32 || baudRate == 0u32 {
 			return .Err(.InvalidConfig)
 		}
-		let div = 8u64 * clkPeriHz as U64 / baudRate as U64
+		let div = ((clkPeriHz as U64) << 3u64) / baudRate as U64
 		var ibrd = div >> 7u64
-		var fbrd = ((div & 0x7Fu64) + 1u64) / 2u64
+		var fbrd = ((div & 0x7Fu64) + 1u64) >> 1u64
 		if fbrd >= RP2040_UART_FBRD_SCALE {
 			ibrd += 1u64
 			fbrd = 0u64

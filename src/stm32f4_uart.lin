@@ -148,7 +148,8 @@ def Stm32f4Usart {
 		if pclkHz == 0u32 || baudRate == 0u32 {
 			return .Err(.InvalidConfig)
 		}
-		let brr = (pclkHz as U64 + baudRate as U64 / 2u64) / baudRate as U64
+		let b = baudRate as U64
+		let brr = (pclkHz as U64 + (b >> 1u64)) / b
 		if brr < STM32F4_USART_BRR_MIN || brr > STM32F4_USART_BRR_MAX {
 			return .Err(.InvalidConfig)
 		}
