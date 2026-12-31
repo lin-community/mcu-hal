@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 env:
-  LIN_VERSION: "0.22.0-rc.1"
+  LIN_VERSION: "0.22.0"
 
 jobs:
   test:
