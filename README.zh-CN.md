@@ -45,7 +45,7 @@ entry = "src"
 bare = true
 
 [dependencies]
-hal = { pkg = "lin-community/mcu-hal", version = "0.2.6" }
+hal = { pkg = "lin-community/mcu-hal", version = "0.2.8" }
 ```
 
 要求 Lin `>=0.22.0`。
